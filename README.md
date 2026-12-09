@@ -167,7 +167,63 @@ Lihat `ecw-sdk/README_ECW_SDK.md` dan `ecw-sdk/convert_ecw_to_tif.bat` untuk pan
 
 ---
 
-## 10. Troubleshooting
+## 10. Panduan Deploy Mandiri di Server Tim Mining (Pindah dari `172.18.33.54`)
+
+Jika aplikasi dideploy di server Linux terpisah milik **Tim Mining** (yang belum memiliki network `netops_netops`), ikuti 4 langkah penyesuaian berikut:
+
+### A. Sesuaikan Docker Network (Tanpa `netops_netops` & Anti-Bentrok VLAN `172.19.x.x`)
+Di server Mining yang baru, ubah blok `networks:` di bagian paling bawah `docker-compose.yml` dari `external: true` menjadi bridge mandiri dengan subnet `10.10.205.0/24` (supaya tidak bentrok dengan IP VLAN kantor `172.18.x.x` / `172.19.x.x`):
+
+```yaml
+networks:
+  netops:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.205.0/24
+```
+
+### B. Mount Folder NAS Orthophoto Secara Permanen (SMB/CIFS — Read-Only)
+```bash
+# 1. Install utilitas SMB dan buat titik mount
+sudo apt update && sudo apt install -y cifs-utils
+sudo mkdir -p /mnt/nas-mining/orthophoto
+
+# 2. Simpan kredensial NAS secara aman (jangan taruh password langsung di fstab)
+sudo tee /etc/nas-mining-creds > /dev/null <<'EOF'
+username=USER_NAS_MINING
+password=PASSWORD_NAS_MINING
+domain=CERINDOCORP
+EOF
+sudo chmod 600 /etc/nas-mining-creds
+
+# 3. Daftarkan ke /etc/fstab agar otomatis ter-mount saat server reboot
+# (opsi 'ro' menjaga master NAS tetap aman; '_netdev,nofail' mencegah boot macet jika NAS sedang restart)
+echo '//IP_NAS_MINING/ShareOrthophoto /mnt/nas-mining/orthophoto cifs credentials=/etc/nas-mining-creds,ro,iocharset=utf8,vers=3.0,_netdev,nofail 0 0' | sudo tee -a /etc/fstab
+
+# 4. Uji mount dan pastikan file .kmz / .tif terbaca
+sudo mount -a
+ls -la /mnt/nas-mining/orthophoto
+```
+Lalu set di file `.env`: `NAS_ORTHO_PATH=/mnt/nas-mining/orthophoto`. *(Catatan: jika path share NAS mengandung spasi, tulis spasi di `/etc/fstab` sebagai `\040`, misal `//IP_NAS/01.\040Orthophoto`)*.
+
+### C. Pastikan Firewall & Koneksi Active Directory
+- Buka port **`8105/tcp`** (Prod) dan **`7105/tcp`** (Dev) di firewall host (`sudo ufw allow 8105/tcp`), atau arahkan Reverse Proxy (Nginx / NPM) ke `http://localhost:8105`.
+- Pastikan server Mining dapat menjangkau `AD_SERVER` (port TCP `389`/`636`) dan akun tim Survey & Lab sudah tergabung di grup AD **`Survey-Admin`**.
+
+### D. Migrasi Data dari Server Tes `172.18.33.54` (Opsional)
+Jika ingin memindahkan seluruh data titik + kadar `Ni–SiO2` + aturan alias lokasi yang sudah dirapikan di `172.18.33.54` tanpa upload ulang:
+```bash
+# 1. Backup di server lama (172.18.33.54):
+docker exec sc-dashboard-db pg_dump -U sc_user -Fc sc_survey > sc_survey_backup.dump
+
+# 2. Salin sc_survey_backup.dump ke server Mining, lalu setelah 'docker compose up -d' jalankan restore:
+docker exec -i sc-dashboard-db pg_restore -U sc_user -d sc_survey --clean --if-exists < sc_survey_backup.dump
+```
+
+---
+
+## 11. Troubleshooting
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|

@@ -211,16 +211,6 @@ Lalu set di file `.env`: `NAS_ORTHO_PATH=/mnt/nas-mining/orthophoto`. *(Catatan:
 - Buka port **`8105/tcp`** (Prod) dan **`7105/tcp`** (Dev) di firewall host (`sudo ufw allow 8105/tcp`), atau arahkan Reverse Proxy (Nginx / NPM) ke `http://localhost:8105`.
 - Pastikan server Mining dapat menjangkau `AD_SERVER` (port TCP `389`/`636`) dan akun tim Survey & Lab sudah tergabung di grup AD **`Survey-Admin`**.
 
-### D. Migrasi Data dari Server Tes `172.18.33.54` (Opsional)
-Jika ingin memindahkan seluruh data titik + kadar `Ni–SiO2` + aturan alias lokasi yang sudah dirapikan di `172.18.33.54` tanpa upload ulang:
-```bash
-# 1. Backup di server lama (172.18.33.54):
-docker exec sc-dashboard-db pg_dump -U sc_user -Fc sc_survey > sc_survey_backup.dump
-
-# 2. Salin sc_survey_backup.dump ke server Mining, lalu setelah 'docker compose up -d' jalankan restore:
-docker exec -i sc-dashboard-db pg_restore -U sc_user -d sc_survey --clean --if-exists < sc_survey_backup.dump
-```
-
 ---
 
 ## 11. Troubleshooting

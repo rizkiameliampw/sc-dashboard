@@ -1,0 +1,69 @@
+x-ad-environment: &ad-env
+  AD_SERVER: ${AD_SERVER:-}
+  AD_DOMAIN: ${AD_DOMAIN:-}
+  AD_SEARCH_BASE: ${AD_SEARCH_BASE:-}
+  AD_ADMIN_GROUP: ${AD_ADMIN_GROUP:-Survey-Admin}
+  AD_VIEWER_GROUP: ${AD_VIEWER_GROUP:-}
+
+services:
+  sc-dashboard-db-dev:
+    # PostgreSQL 17 + PostGIS 3.5 (naik dari 16-3.4 untuk menutup backlog CVE Arcane).
+    # Fase demo: saat pindah major version, volume ./db-data-dev WAJIB dihapus dulu
+    # (docker compose -f docker-compose.dev.yml down && rm -rf db-data-dev).
+    image: postgis/postgis:17-3.5-alpine
+    container_name: sc-dashboard-db-dev
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      POSTGRES_DB: ${SC_DB_NAME:-sc_survey_dev}
+      POSTGRES_USER: ${SC_DB_USER:-sc_user}
+      POSTGRES_PASSWORD: "${SC_DB_PASS:?SC_DB_PASS wajib diisi di file .env}"
+    volumes:
+      - ./db-data-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SC_DB_USER:-sc_user} -d ${SC_DB_NAME:-sc_survey_dev}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - netops
+
+  sc-dashboard-dev:
+    build: .
+    container_name: sc-dashboard-dev
+    restart: unless-stopped
+    ports:
+      - "7105:8105"
+    command: ["gunicorn", "--bind", "0.0.0.0:8105", "--workers", "2", "--threads", "4", "--worker-class", "gthread", "--timeout", "180", "--reload", "app:app"]
+    volumes:
+      - .:/app
+      - "${NAS_ORTHO_PATH_DEV:-./ortho-data}:/data/orthophoto:ro"
+      - ./tile-cache-dev:/data/tile-cache
+      - ./uploads-archive-dev:/data/uploads
+    environment:
+      <<: *ad-env
+      TZ: ${TZ:-Asia/Makassar}
+      APP_ENV: development
+      DB_ENGINE: postgres
+      DB_HOST: sc-dashboard-db-dev
+      DB_PORT: 5432
+      DB_NAME: ${SC_DB_NAME:-sc_survey_dev}
+      DB_USER: ${SC_DB_USER:-sc_user}
+      DB_PASS: "${SC_DB_PASS:?SC_DB_PASS wajib diisi di file .env}"
+      SECRET_KEY: "${SC_SECRET_KEY:?SC_SECRET_KEY wajib diisi di file .env}"
+      ADMIN_PASSWORD: "${SC_ADMIN_PASSWORD:?SC_ADMIN_PASSWORD wajib diisi di file .env}"
+      SC_API_KEY: "${SC_API_KEY:?SC_API_KEY wajib diisi di file .env}"
+      UTM_EPSG: ${UTM_EPSG:-32751}
+      ORTHO_DIR: /data/orthophoto
+      TILE_CACHE_DIR: /data/tile-cache
+      MAX_TILE_CACHE_GB: ${MAX_TILE_CACHE_GB:-5}
+    depends_on:
+      sc-dashboard-db-dev:
+        condition: service_healthy
+    networks:
+      - netops
+
+networks:
+  netops:
+    external: true
+    name: ${DOCKER_NETWORK:-netops_netops}

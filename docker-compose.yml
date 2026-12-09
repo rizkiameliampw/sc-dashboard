@@ -1,0 +1,68 @@
+x-ad-environment: &ad-env
+  AD_SERVER: ${AD_SERVER:-}
+  AD_DOMAIN: ${AD_DOMAIN:-}
+  AD_SEARCH_BASE: ${AD_SEARCH_BASE:-}
+  AD_ADMIN_GROUP: ${AD_ADMIN_GROUP:-Survey-Admin}
+  AD_VIEWER_GROUP: ${AD_VIEWER_GROUP:-}
+
+services:
+  sc-dashboard-db:
+    # PostgreSQL 17 + PostGIS 3.5 (naik dari 16-3.4 untuk menutup backlog CVE Arcane).
+    # Fase demo: saat pindah major version, volume ./db-data WAJIB dihapus dulu
+    # (docker compose down && rm -rf db-data) karena tidak ada migrasi pg_upgrade.
+    image: postgis/postgis:17-3.5-alpine
+    container_name: sc-dashboard-db
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      POSTGRES_DB: ${SC_DB_NAME:-sc_survey}
+      POSTGRES_USER: ${SC_DB_USER:-sc_user}
+      POSTGRES_PASSWORD: "${SC_DB_PASS:?SC_DB_PASS wajib diisi di file .env}"
+    volumes:
+      - ./db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SC_DB_USER:-sc_user} -d ${SC_DB_NAME:-sc_survey}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - netops
+
+  sc-dashboard:
+    build: .
+    container_name: sc-dashboard
+    restart: unless-stopped
+    ports:
+      - "8105:8105"
+    volumes:
+      - "${NAS_ORTHO_PATH:-./ortho-data}:/data/orthophoto:ro"
+      - ./tile-cache:/data/tile-cache
+      - ./uploads-archive:/data/uploads
+    environment:
+      <<: *ad-env
+      TZ: ${TZ:-Asia/Makassar}
+      APP_ENV: production
+      DB_ENGINE: postgres
+      DB_HOST: sc-dashboard-db
+      DB_PORT: 5432
+      DB_NAME: ${SC_DB_NAME:-sc_survey}
+      DB_USER: ${SC_DB_USER:-sc_user}
+      DB_PASS: "${SC_DB_PASS:?SC_DB_PASS wajib diisi di file .env}"
+      SECRET_KEY: "${SC_SECRET_KEY:?SC_SECRET_KEY wajib diisi di file .env}"
+      ADMIN_PASSWORD: "${SC_ADMIN_PASSWORD:?SC_ADMIN_PASSWORD wajib diisi di file .env}"
+      SC_API_KEY: "${SC_API_KEY:?SC_API_KEY wajib diisi di file .env}"
+      UTM_EPSG: ${UTM_EPSG:-32751}
+      ORTHO_DIR: /data/orthophoto
+      TILE_CACHE_DIR: /data/tile-cache
+      MAX_TILE_CACHE_GB: ${MAX_TILE_CACHE_GB:-10}
+      SESSION_COOKIE_HTTPONLY: "True"
+    depends_on:
+      sc-dashboard-db:
+        condition: service_healthy
+    networks:
+      - netops
+
+networks:
+  netops:
+    external: true
+    name: ${DOCKER_NETWORK:-netops_netops}

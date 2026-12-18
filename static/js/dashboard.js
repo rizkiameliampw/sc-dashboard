@@ -2835,6 +2835,48 @@
 
   // ── EVENT WIRING & STARTUP ────────────────────────────────────────────────
   function setupControls() {
+    // Collapsible Sidebar Setting Cards (Minimize / Maximize)
+    document.querySelectorAll("section[data-collapsible]").forEach((sec) => {
+      const key = sec.dataset.collapsible;
+      const head = sec.querySelector(":scope > .section-head");
+      const title = head?.querySelector(".section-title");
+      if (!head || !title) return;
+
+      const wrap = document.createElement("div");
+      wrap.className = "section-title-toggle";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sec-collapse-btn";
+      btn.setAttribute("aria-label", "Minimize / Maximize kartu");
+      btn.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+
+      title.parentNode.insertBefore(wrap, title);
+      wrap.appendChild(btn);
+      wrap.appendChild(title);
+
+      const applyCollapsed = (collapsed) => {
+        sec.classList.toggle("is-collapsed", collapsed);
+        btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        localStorage.setItem(`secCollapsed_${key}`, collapsed ? "1" : "0");
+      };
+
+      if (localStorage.getItem(`secCollapsed_${key}`) === "1") {
+        applyCollapsed(true);
+      } else {
+        btn.setAttribute("aria-expanded", "true");
+      }
+
+      head.addEventListener("click", (e) => {
+        if (e.target.closest("button:not(.sec-collapse-btn), label, input, select")) return;
+        applyCollapsed(!sec.classList.contains("is-collapsed"));
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyCollapsed(!sec.classList.contains("is-collapsed"));
+      });
+    });
+
     // Mobile drawer
     const toggleDrawer = (open) => {
       $("sidebarPanel").classList.toggle("open", open);

@@ -334,7 +334,58 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 9px;
+}
+
+.panel-section[data-collapsible] > .section-head {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.section-title-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sec-collapse-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surf);
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sec-collapse-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.panel-section.is-collapsed .sec-collapse-btn svg {
+  transform: rotate(-90deg);
+}
+
+.sec-collapse-btn svg {
+  transition: transform 0.18s ease;
+}
+
+.panel-section.is-collapsed > :not(.section-head) {
+  display: none !important;
+}
+
+.panel-section.is-collapsed > .section-head {
+  margin-bottom: 0;
 }
 
 .section-title {

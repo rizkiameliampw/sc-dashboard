@@ -848,10 +848,41 @@ html, body {
 /* MapLibre Popup Custom Styling */
 .maplibregl-popup-content {
   padding: 12px 14px !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22) !important;
   min-width: 245px;
   font-family: inherit;
+}
+
+.maplibregl-popup-close-button {
+  top: 8px !important;
+  right: 8px !important;
+  width: 22px;
+  height: 22px;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surf2) !important;
+  color: var(--muted) !important;
+  font-size: 15px !important;
+  font-weight: 600;
+  line-height: 1 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.maplibregl-popup-close-button:hover {
+  background: var(--err-bg) !important;
+  border-color: var(--err-border) !important;
+  color: var(--danger) !important;
+}
+
+.maplibregl-popup-close-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .popup-head {
@@ -1980,7 +2011,8 @@ dialog.modal-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 3px;
+  padding-right: 28px;
+  margin-bottom: 4px;
 }
 
 .geo-mini-name {

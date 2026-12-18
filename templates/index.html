@@ -17,6 +17,7 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre-gl.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_v }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/geotech.css') }}?v={{ asset_v }}" />
 </head>
 <body>
   <!-- ── TOPBAR ───────────────────────────────────────────────────────────── -->
@@ -772,5 +773,9 @@
 
   <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='vendor/maplibre-gl.js') }}"></script>
   <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/ortho.js') }}?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/dem.js') }}?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/geotech.js') }}?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/auth-admin.js') }}?v={{ asset_v }}"></script>
 </body>
 </html>

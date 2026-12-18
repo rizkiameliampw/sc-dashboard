@@ -2036,7 +2036,7 @@
         </span>
         <span class="gsi-right">
           <span class="geo-status-badge is-${key}">${escapeHtml(st.status_category)}</span>
-          <span class="gsi-val">Base ${Number(st.r_base_cm || 0).toFixed(2)} cm</span>
+          <span class="gsi-val">Harian ${Number(st.r_daily_cm || 0).toFixed(2)} cm</span>
         </span>
       `;
       btn.addEventListener("click", () => {
@@ -2206,12 +2206,12 @@
   }
 
   function buildGeotechRadiusSvg(stake, readings) {
-    const W = 290;
-    const H = 260;
-    const padL = 36;
-    const padR = 16;
-    const padT = 16;
-    const padB = 28;
+    const W = 236;
+    const H = 214;
+    const padL = 32;
+    const padR = 12;
+    const padT = 10;
+    const padB = 24;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const side = Math.min(plotW, plotH);
@@ -2496,39 +2496,43 @@
             <span>Area: <strong>${escapeHtml(st.area)}</strong></span>
             <span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>
           </div>
-          <table class="popup-table">
-            <tr><td>Base X (Easting)</td><td>${formatNum(st.base_x, 3)} m</td></tr>
-            <tr><td>Base Y (Northing)</td><td>${formatNum(st.base_y, 3)} m</td></tr>
-            <tr><td>Base Z (Elevasi)</td><td>${st.base_z !== null ? formatNum(st.base_z, 3) + " mdpl" : "-"}</td></tr>
-          </table>
+          <div class="geo-popup-body">
+            <div class="geo-popup-left">
+              <table class="popup-table">
+                <tr><td>Base X (Easting)</td><td>${formatNum(st.base_x, 3)} m</td></tr>
+                <tr><td>Base Y (Northing)</td><td>${formatNum(st.base_y, 3)} m</td></tr>
+                <tr><td>Base Z (Elevasi)</td><td>${st.base_z !== null ? formatNum(st.base_z, 3) + " mdpl" : "-"}</td></tr>
+              </table>
 
-          <div class="geo-dev-grid">
-            <div class="geo-dev-card">
-              <div class="geo-dev-title">Deviasi Harian</div>
-              <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
-              <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
-              <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
-              <div class="geo-dev-row geo-dev-total"><span>Resultan XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(2) + " cm" : "-"}</strong></div>
+              <div class="geo-dev-grid">
+                <div class="geo-dev-card">
+                  <div class="geo-dev-title">Deviasi Harian</div>
+                  <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(2) + " cm" : "-"}</strong></div>
+                </div>
+                <div class="geo-dev-card">
+                  <div class="geo-dev-title">Deviasi Base</div>
+                  <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
+                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(2) + " cm" : "-"}</strong></div>
+                </div>
+              </div>
             </div>
-            <div class="geo-dev-card">
-              <div class="geo-dev-title">Deviasi dari Base</div>
-              <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
-              <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
-              <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
-              <div class="geo-dev-row geo-dev-total"><span>Radius XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(2) + " cm" : "-"}</strong></div>
-            </div>
-          </div>
 
-          <div class="geo-radius-box">
-            <div class="geo-radius-head">
-              <span>Grafik Radius Pergeseran (${escapeHtml(st.stake_name)})</span>
-              <span>${radiusStatus}</span>
-            </div>
-            ${buildGeotechRadiusSvg(st, readings)}
-            <div class="geo-radius-legend">
-              <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
-              <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center Point</span>
-              <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety Radius (${st.safety_radius_cm} cm)</span>
+            <div class="geo-radius-box">
+              <div class="geo-radius-head">
+                <span>Radius (${escapeHtml(st.stake_name)})</span>
+                <span>${radiusStatus}</span>
+              </div>
+              ${buildGeotechRadiusSvg(st, readings)}
+              <div class="geo-radius-legend">
+                <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
+                <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center</span>
+                <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety ${st.safety_radius_cm} cm</span>
+              </div>
             </div>
           </div>
         </div>
@@ -2536,7 +2540,7 @@
 
       const targetCoords = coords || [st.lon, st.lat];
       if (state.popup) state.popup.remove();
-      state.popup = new maplibregl.Popup({ closeButton: true, maxWidth: "375px" })
+      state.popup = new maplibregl.Popup({ closeButton: true, maxWidth: "565px" })
         .setLngLat(targetCoords)
         .setHTML(html)
         .addTo(state.map);

@@ -541,10 +541,18 @@ class OrthoTileService:
         id_map: Dict[str, str] = {}
 
         if os.path.isdir(self.ortho_dir):
-            for root, _, files in os.walk(self.ortho_dir):
+            for root, dirs, files in os.walk(self.ortho_dir):
+                # Exclude LiDAR DEM subfolders so DEM GeoTIFFs never appear in the Orthophoto dropdown
+                dirs[:] = [
+                    d for d in dirs
+                    if d.lower() not in ("dem", "dems", "lidar", "terrain") and not d.startswith(".")
+                ]
                 for fname in files:
                     ext = os.path.splitext(fname)[1].lower()
                     if ext not in SUPPORTED_ORTHO_EXTS or fname.startswith(".") or fname.startswith("~$"):
+                        continue
+                    stem = os.path.splitext(fname)[0]
+                    if re.search(r"(?:^|[-_\s])dem(?:[-_\s]|$)", stem, re.IGNORECASE):
                         continue
                     full_path = os.path.join(root, fname)
                     try:

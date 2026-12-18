@@ -2168,13 +2168,45 @@ dialog.modal-dialog::backdrop {
 
 .geotech-ts-footer {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
   margin-top: 6px;
   font-size: 11px;
   color: var(--text-2);
+}
+
+.geotech-ts-caption-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.geotech-ts-hint {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.geo-ts-hit {
+  cursor: pointer;
+}
+
+.geo-radius-caption {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.geo-dev-sub {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 3px;
 }
 
 @media (max-width: 768px) {

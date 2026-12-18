@@ -104,6 +104,7 @@
     geotechShape: "triangle",
     viewMode: "sc",
     activeGeotechHistory: null,
+    selectedGeotechReadingIdx: null,
     geotechTsMode: "radius",
   };
 
@@ -1928,6 +1929,16 @@
     return `${sign}${num.toFixed(3)} cm`;
   }
 
+  function formatShortIndoDate(isoStr) {
+    if (!isoStr) return "-";
+    const parts = String(isoStr).slice(0, 10).split("-");
+    if (parts.length !== 3) return isoStr;
+    const m = parseInt(parts[1], 10);
+    const d = parseInt(parts[2], 10);
+    const shortMonth = m >= 1 && m <= 12 ? INDO_MONTHS[m].slice(0, 3) : parts[1];
+    return `${d} ${shortMonth}`;
+  }
+
   function geotechStatusKey(cat) {
     const c = String(cat || "Aman").toLowerCase();
     if (c === "extreme") return "extreme";
@@ -2205,7 +2216,7 @@
     }
   }
 
-  function buildGeotechRadiusSvg(stake, readings) {
+  function buildGeotechRadiusSvg(stake, readings, activeIdx = -1) {
     const W = 236;
     const H = 214;
     const padL = 32;
@@ -2268,8 +2279,11 @@
     const dots = pts
       .slice(1)
       .map((p, idx) => {
+        const isActive = idx === activeIdx;
         const isLast = idx === pts.length - 2;
-        return `<circle cx="${toX(p.x).toFixed(1)}" cy="${toY(p.y).toFixed(1)}" r="${isLast ? 3.5 : 2.2}" fill="#ef4444" stroke="#ffffff" stroke-width="0.9"><title>${escapeHtml(p.dt)}: X=${p.x.toFixed(3)} cm, Y=${p.y.toFixed(3)} cm</title></circle>`;
+        const r = isActive ? 4.4 : isLast ? 3.5 : 2.2;
+        const fill = isActive ? "#0284c7" : "#ef4444";
+        return `<circle cx="${toX(p.x).toFixed(1)}" cy="${toY(p.y).toFixed(1)}" r="${r}" fill="${fill}" stroke="#ffffff" stroke-width="${isActive ? 1.4 : 0.9}"><title>${escapeHtml(p.dt)}: X=${p.x.toFixed(3)} cm, Y=${p.y.toFixed(3)} cm</title></circle>`;
       })
       .join("");
 
@@ -2294,7 +2308,7 @@
     `;
   }
 
-  function buildGeotechTimeSeriesSvg(stake, readings, mode) {
+  function buildGeotechTimeSeriesSvg(stake, readings, mode, activeIdx = -1) {
     const W = 368;
     const H = 162;
     const padL = 38;
@@ -2375,7 +2389,15 @@
         .map((r, i) => {
           const val = Number(r.r_base_cm || 0);
           const col = val > safetyR ? "#ef4444" : "#0284c7";
-          return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="3.2" fill="${col}" stroke="#ffffff" stroke-width="1"><title>${escapeHtml(r.date_indo)}: Radius Base = ${val.toFixed(3)} cm (Harian: ${Number(r.r_daily_cm || 0).toFixed(3)} cm)</title></circle>`;
+          const isAct = i === activeIdx;
+          const prevLbl = i > 0 ? formatShortIndoDate(readings[i - 1].obs_date) : "Base";
+          const currLbl = formatShortIndoDate(r.obs_date);
+          const tip = `${currLbl} → Base: ${val.toFixed(3)} cm | Harian (${currLbl} → ${prevLbl}): ${Number(r.r_daily_cm || 0).toFixed(3)} cm`;
+          return (
+            (isAct ? `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="6.5" fill="rgba(2,132,199,0.22)" stroke="#0284c7" stroke-width="1.2" />` : "") +
+            `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="${isAct ? 4.0 : 3.2}" fill="${col}" stroke="#ffffff" stroke-width="1" />` +
+            `<circle class="geo-ts-hit" data-geo-ts-idx="${i}" cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="10" fill="transparent"><title>${escapeHtml(tip)}</title></circle>`
+          );
         })
         .join("");
       seriesMarkup = `
@@ -2408,9 +2430,23 @@
           return `<polyline points="${pts}" fill="none" stroke="${d.color}" stroke-width="1.8" />${dots}`;
         })
         .join("");
+      const hitColumns = readings
+        .map((r, i) => {
+          const prevLbl = i > 0 ? formatShortIndoDate(readings[i - 1].obs_date) : "Base";
+          const currLbl = formatShortIndoDate(r.obs_date);
+          const tip = `${currLbl} → Base: ΔX=${formatSignedCm(r.dx_base_cm)}, ΔY=${formatSignedCm(r.dy_base_cm)}, ΔZ=${formatSignedCm(r.dz_base_cm)} | Harian (${currLbl} → ${prevLbl}): ${Number(r.r_daily_cm || 0).toFixed(3)} cm`;
+          return (
+            (i === activeIdx
+              ? `<line x1="${xAt(i).toFixed(1)}" y1="${padT}" x2="${xAt(i).toFixed(1)}" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1.1" stroke-dasharray="2 2" opacity="0.7" />`
+              : "") +
+            `<rect class="geo-ts-hit" data-geo-ts-idx="${i}" x="${(xAt(i) - 10).toFixed(1)}" y="${padT}" width="20" height="${plotH}" fill="transparent"><title>${escapeHtml(tip)}</title></rect>`
+          );
+        })
+        .join("");
       seriesMarkup = `
         <line x1="${padL}" y1="${yZero.toFixed(1)}" x2="${W - padR}" y2="${yZero.toFixed(1)}" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3 3" opacity="0.7" />
         ${lines}
+        ${hitColumns}
       `;
     }
 
@@ -2431,24 +2467,35 @@
 
     const st = history.stake;
     const readings = history.readings || [];
-    const latest = st.latest;
+    const activeIdx =
+      readings.length > 0
+        ? state.selectedGeotechReadingIdx !== null && state.selectedGeotechReadingIdx < readings.length
+          ? state.selectedGeotechReadingIdx
+          : readings.length - 1
+        : -1;
+    const curr = activeIdx >= 0 ? readings[activeIdx] : st.latest;
+    const prev = activeIdx > 0 ? readings[activeIdx - 1] : null;
+    const currShort = curr ? formatShortIndoDate(curr.obs_date) : "-";
+    const prevLabel = prev ? formatShortIndoDate(prev.obs_date) : "Base";
+    const dailyCompare = curr ? `${currShort} → ${prevLabel}` : "-";
+    const baseCompare = curr ? `${currShort} → Base` : "-";
 
     panel.classList.remove("hidden");
     if ($("geotechTsTitle")) $("geotechTsTitle").textContent = `${st.stake_name} — Monitoring Geotech`;
-    $("geotechTsSub").textContent = `${st.area} • ${readings.length} hari • Update ${latest ? latest.date_indo : "-"}`;
+    $("geotechTsSub").textContent = `${st.area} • ${readings.length} hari • Dipilih: ${curr ? curr.date_indo : "-"}`;
 
     const sel = $("geotechTsSelect");
     if (sel) sel.value = String(st.id);
 
     const badge = $("geotechTsBadge");
     if (badge) {
-      const cat = latest ? latest.status_category : "Aman";
+      const cat = curr ? curr.status_category : "Aman";
       const key = geotechStatusKey(cat);
       badge.textContent = cat;
       badge.className = `geo-status-badge is-${key}`;
     }
 
-    // 1. Base Coordinates + Daily & Base Deviation Cards
+    // 1. Base Coordinates + Daily & Base Deviation Cards (with explicit comparison dates)
     const detailWrap = $("geotechDetailWrap");
     if (detailWrap) {
       detailWrap.innerHTML = `
@@ -2460,61 +2507,84 @@
         <div class="geo-dev-grid">
           <div class="geo-dev-card">
             <div class="geo-dev-title">Deviasi Harian</div>
-            <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
-            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
-            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
-            <div class="geo-dev-row geo-dev-total"><span>Resultan XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(3) + " cm" : "-"}</strong></div>
+            <div class="geo-dev-sub">${escapeHtml(dailyCompare)}</div>
+            <div class="geo-dev-row"><span>&Delta;X</span><strong>${curr ? formatSignedCm(curr.dx_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${curr ? formatSignedCm(curr.dy_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${curr ? formatSignedCm(curr.dz_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row geo-dev-total"><span>Resultan XY</span><strong>${curr ? Number(curr.r_daily_cm).toFixed(3) + " cm" : "-"}</strong></div>
           </div>
           <div class="geo-dev-card">
             <div class="geo-dev-title">Deviasi dari Base</div>
-            <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
-            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
-            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
-            <div class="geo-dev-row geo-dev-total"><span>Radius XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(3) + " cm" : "-"}</strong></div>
+            <div class="geo-dev-sub">${escapeHtml(baseCompare)}</div>
+            <div class="geo-dev-row"><span>&Delta;X</span><strong>${curr ? formatSignedCm(curr.dx_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${curr ? formatSignedCm(curr.dy_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${curr ? formatSignedCm(curr.dz_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row geo-dev-total"><span>Radius XY</span><strong>${curr ? Number(curr.r_base_cm).toFixed(3) + " cm" : "-"}</strong></div>
           </div>
         </div>
       `;
     }
 
-    // 2. Time-Series Chart
-    $("geotechTsChartWrap").innerHTML = buildGeotechTimeSeriesSvg(st, readings, state.geotechTsMode);
+    // 2. Time-Series Chart (clickable date points)
+    const chartWrap = $("geotechTsChartWrap");
+    chartWrap.innerHTML = buildGeotechTimeSeriesSvg(st, readings, state.geotechTsMode, activeIdx);
+    chartWrap.querySelectorAll("[data-geo-ts-idx]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.selectedGeotechReadingIdx = Number(el.dataset.geoTsIdx);
+        renderGeotechTimeSeriesPanel(history);
+      });
+    });
 
     const footer = $("geotechTsFooter");
     if (footer) {
       if (state.geotechTsMode === "radius") {
-        const rBase = latest ? `${Number(latest.r_base_cm).toFixed(3)} cm` : "-";
-        const rDaily = latest ? `${Number(latest.r_daily_cm).toFixed(3)} cm` : "-";
+        const rBase = curr ? `${Number(curr.r_base_cm).toFixed(3)} cm` : "-";
+        const rDaily = curr ? `${Number(curr.r_daily_cm).toFixed(3)} cm` : "-";
         footer.innerHTML =
-          `<span>Base XY terbaru: <strong>${escapeHtml(rBase)}</strong></span>` +
-          `<span>Harian: <strong>${escapeHtml(rDaily)}</strong></span>`;
+          `<div class="geotech-ts-caption-row">` +
+          `<span>Base (${escapeHtml(baseCompare)}): <strong>${escapeHtml(rBase)}</strong></span>` +
+          `<span>Harian (${escapeHtml(dailyCompare)}): <strong>${escapeHtml(rDaily)}</strong></span>` +
+          `</div>` +
+          `<div class="geotech-ts-hint">Klik titik tanggal pada grafik untuk memeriksa deviasi hari lain.</div>`;
       } else {
         footer.innerHTML =
+          `<div class="geotech-ts-caption-row">` +
           `<span style="color:#0284c7;font-weight:700;">&#9644; &Delta;X</span>` +
           `<span style="color:#ef4444;font-weight:700;">&#9644; &Delta;Y</span>` +
           `<span style="color:#8b5cf6;font-weight:700;">&#9644; &Delta;Z</span>` +
-          `<span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>`;
+          `<span>${escapeHtml(baseCompare)}</span>` +
+          `</div>` +
+          `<div class="geotech-ts-hint">Harian (${escapeHtml(dailyCompare)}): <strong>${curr ? Number(curr.r_daily_cm).toFixed(3) + " cm" : "-"}</strong> • Klik titik grafik untuk ganti tanggal.</div>`;
       }
     }
 
-    // 3. Radius Target Chart (XY + Safety Radius 10 cm)
+    // 3. Radius Target Chart (XY + Safety Radius 10 cm + date-range & active comparison caption)
     const radiusWrap = $("geotechRadiusWrap");
     if (radiusWrap) {
-      const radiusStatus = latest
-        ? latest.within_safety_radius
+      const radiusStatus = curr
+        ? curr.within_safety_radius
           ? `<span style="color:#16a34a;font-weight:700;">Dalam Safety Radius</span>`
           : `<span style="color:#dc2626;font-weight:700;">Melewati Safety Radius!</span>`
         : "-";
+      const firstShort = readings.length ? formatShortIndoDate(readings[0].obs_date) : "-";
+      const lastShort = readings.length ? formatShortIndoDate(readings[readings.length - 1].obs_date) : "-";
+      const radiusCaption = curr
+        ? `Jejak: Base (0,0) → ${escapeHtml(firstShort)} s/d ${escapeHtml(lastShort)}<br/>` +
+          `<strong>${escapeHtml(baseCompare)}</strong>: &Delta;X ${formatSignedCm(curr.dx_base_cm)}, &Delta;Y ${formatSignedCm(curr.dy_base_cm)} (Radius <strong>${Number(curr.r_base_cm).toFixed(3)} cm</strong>) • ` +
+          `<strong>${escapeHtml(dailyCompare)}</strong>: <strong>${Number(curr.r_daily_cm).toFixed(3)} cm</strong>`
+        : "";
       radiusWrap.innerHTML = `
         <div class="geo-radius-head">
           <span>Grafik Radius Pergeseran (${escapeHtml(st.stake_name)})</span>
           <span>${radiusStatus}</span>
         </div>
-        ${buildGeotechRadiusSvg(st, readings)}
+        ${buildGeotechRadiusSvg(st, readings, activeIdx)}
         <div class="geo-radius-legend">
           <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
-          <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center Point</span>
+          <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center / Dipilih</span>
           <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety Radius (${st.safety_radius_cm} cm)</span>
         </div>
+        ${radiusCaption ? `<div class="geo-radius-caption">${radiusCaption}</div>` : ""}
       `;
     }
   }
@@ -2526,6 +2596,7 @@
       const history = await res.json();
       const st = history.stake;
       const latest = st.latest;
+      state.selectedGeotechReadingIdx = null;
 
       renderGeotechTimeSeriesPanel(history);
 

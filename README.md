@@ -1,4 +1,4 @@
-# Survey SC Geospatial Dashboard (`sc-dashboard`)
+# Survey Geospatial Dashboard (`sc-dashboard`)
 
 Aplikasi WebGIS mandiri untuk **Tim Mining Survey & Geotech Ceria Corp** yang memiliki 2 tampilan terpisah (**Sample Check (SC)** dan **Patok Monitoring Geotech**): memvisualisasikan titik koordinat survei `X, Y, Z` (`UTM Zone 51S / EPSG:32751`) beserta data kadar lab **`Ni, Fe, MgO, SiO2`**, label kolom `ID`, filter multi-kriteria, *upload* mingguan (`.xlsx` / `.csv`) berotorisasi Active Directory grup **`Survey-Admin`**, manajemen sanitasi & edit `Lokasi` manual, **Patok Monitoring Lereng (Geotech)** lengkap dengan grafik *Time Series* & *Radius Pergeseran*, **Historical Weekly Orthophoto** dari mount NAS (`YYYY-WeekWW.kmz` / `.tif` / `.ecw`), serta **Overlay Terrain / DEM LiDAR** (Hillshade 2D & 3D Terrain dari GeoTIFF `yymmdd_dem_area.tiff`).
 

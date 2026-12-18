@@ -1274,7 +1274,7 @@
                   <div class="search-item-id">${escapeHtml(st.stake_name)}</div>
                   <div class="search-item-meta">${escapeHtml(st.area)} • ${escapeHtml(st.status_category)} • ${escapeHtml(st.latest_date_indo)}</div>
                 </div>
-                <div class="search-item-meta">Base: ${Number(st.r_base_cm || 0).toFixed(2)} cm</div>
+                <div class="search-item-meta">Harian: ${Number(st.r_daily_cm || 0).toFixed(3)} cm</div>
               </div>
             `
             )
@@ -1925,7 +1925,7 @@
     if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
     const num = Number(val);
     const sign = num > 0 ? "+" : "";
-    return `${sign}${num.toFixed(2)} cm`;
+    return `${sign}${num.toFixed(3)} cm`;
   }
 
   function geotechStatusKey(cat) {
@@ -2036,7 +2036,7 @@
         </span>
         <span class="gsi-right">
           <span class="geo-status-badge is-${key}">${escapeHtml(st.status_category)}</span>
-          <span class="gsi-val">Harian ${Number(st.r_daily_cm || 0).toFixed(2)} cm</span>
+          <span class="gsi-val">Harian ${Number(st.r_daily_cm || 0).toFixed(3)} cm</span>
         </span>
       `;
       btn.addEventListener("click", () => {
@@ -2269,7 +2269,7 @@
       .slice(1)
       .map((p, idx) => {
         const isLast = idx === pts.length - 2;
-        return `<circle cx="${toX(p.x).toFixed(1)}" cy="${toY(p.y).toFixed(1)}" r="${isLast ? 3.5 : 2.2}" fill="#ef4444" stroke="#ffffff" stroke-width="0.9"><title>${escapeHtml(p.dt)}: X=${p.x.toFixed(2)} cm, Y=${p.y.toFixed(2)} cm</title></circle>`;
+        return `<circle cx="${toX(p.x).toFixed(1)}" cy="${toY(p.y).toFixed(1)}" r="${isLast ? 3.5 : 2.2}" fill="#ef4444" stroke="#ffffff" stroke-width="0.9"><title>${escapeHtml(p.dt)}: X=${p.x.toFixed(3)} cm, Y=${p.y.toFixed(3)} cm</title></circle>`;
       })
       .join("");
 
@@ -2375,7 +2375,7 @@
         .map((r, i) => {
           const val = Number(r.r_base_cm || 0);
           const col = val > safetyR ? "#ef4444" : "#0284c7";
-          return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="3.2" fill="${col}" stroke="#ffffff" stroke-width="1"><title>${escapeHtml(r.date_indo)}: Radius Base = ${val.toFixed(2)} cm (Harian: ${Number(r.r_daily_cm || 0).toFixed(2)} cm)</title></circle>`;
+          return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="3.2" fill="${col}" stroke="#ffffff" stroke-width="1"><title>${escapeHtml(r.date_indo)}: Radius Base = ${val.toFixed(3)} cm (Harian: ${Number(r.r_daily_cm || 0).toFixed(3)} cm)</title></circle>`;
         })
         .join("");
       seriesMarkup = `
@@ -2402,7 +2402,7 @@
           const dots = valid
             .map(
               (p) =>
-                `<circle cx="${xAt(p.i).toFixed(1)}" cy="${yAt(Number(p.v)).toFixed(1)}" r="2.6" fill="${d.color}"><title>${escapeHtml(p.dt)}: ${d.label}=${Number(p.v).toFixed(2)} cm</title></circle>`
+                `<circle cx="${xAt(p.i).toFixed(1)}" cy="${yAt(Number(p.v)).toFixed(1)}" r="2.6" fill="${d.color}"><title>${escapeHtml(p.dt)}: ${d.label}=${Number(p.v).toFixed(3)} cm</title></circle>`
             )
             .join("");
           return `<polyline points="${pts}" fill="none" stroke="${d.color}" stroke-width="1.8" />${dots}`;
@@ -2452,8 +2452,8 @@
     const footer = $("geotechTsFooter");
     if (footer) {
       if (state.geotechTsMode === "radius") {
-        const rBase = latest ? `${Number(latest.r_base_cm).toFixed(2)} cm` : "-";
-        const rDaily = latest ? `${Number(latest.r_daily_cm).toFixed(2)} cm` : "-";
+        const rBase = latest ? `${Number(latest.r_base_cm).toFixed(3)} cm` : "-";
+        const rDaily = latest ? `${Number(latest.r_daily_cm).toFixed(3)} cm` : "-";
         footer.innerHTML =
           `<span>Base XY terbaru: <strong>${escapeHtml(rBase)}</strong></span>` +
           `<span>Harian: <strong>${escapeHtml(rDaily)}</strong></span>`;
@@ -2510,14 +2510,14 @@
                   <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
                   <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
                   <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(2) + " cm" : "-"}</strong></div>
+                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(3) + " cm" : "-"}</strong></div>
                 </div>
                 <div class="geo-dev-card">
                   <div class="geo-dev-title">Deviasi Base</div>
                   <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
                   <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
                   <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(2) + " cm" : "-"}</strong></div>
+                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(3) + " cm" : "-"}</strong></div>
                 </div>
               </div>
             </div>
@@ -2558,6 +2558,25 @@
     };
     $("btnMobileDrawer").addEventListener("click", () => toggleDrawer(!$("sidebarPanel").classList.contains("open")));
     $("drawerBackdrop").addEventListener("click", () => toggleDrawer(false));
+
+    // Desktop collapsible sidebar
+    const workspaceEl = document.querySelector(".workspace");
+    const btnToggleSidebar = $("btnToggleSidebar");
+    const setSidebarCollapsed = (collapsed) => {
+      if (!workspaceEl || !btnToggleSidebar) return;
+      workspaceEl.classList.toggle("sidebar-collapsed", collapsed);
+      btnToggleSidebar.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btnToggleSidebar.setAttribute("aria-label", collapsed ? "Tampilkan Sidebar" : "Sembunyikan Sidebar");
+      localStorage.setItem("sidebarCollapsed", collapsed ? "1" : "0");
+      setTimeout(() => state.map?.resize(), 240);
+    };
+    if (localStorage.getItem("sidebarCollapsed") === "1") {
+      setSidebarCollapsed(true);
+    }
+    btnToggleSidebar?.addEventListener("click", () => {
+      const next = !workspaceEl.classList.contains("sidebar-collapsed");
+      setSidebarCollapsed(next);
+    });
 
     // Filter controls
     $("btnApplyFilters").addEventListener("click", () => {

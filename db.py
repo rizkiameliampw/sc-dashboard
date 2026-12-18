@@ -1371,20 +1371,20 @@ class DatabaseManager:
             y = float(rd["y_utm"])
             z = float(rd["z_elev"]) if rd.get("z_elev") is not None else None
 
-            dx_base_cm = round((x - base_x) * 100.0, 2)
-            dy_base_cm = round((y - base_y) * 100.0, 2)
-            dz_base_cm = round((z - base_z) * 100.0, 2) if (z is not None and base_z is not None) else None
-            r_base_cm = round(math.hypot(dx_base_cm, dy_base_cm), 2)
+            dx_base_cm = round((x - base_x) * 100.0, 3)
+            dy_base_cm = round((y - base_y) * 100.0, 3)
+            dz_base_cm = round((z - base_z) * 100.0, 3) if (z is not None and base_z is not None) else None
+            r_base_cm = round(math.hypot(dx_base_cm, dy_base_cm), 3)
 
             if idx == 0:
                 dx_daily_cm = dx_base_cm
                 dy_daily_cm = dy_base_cm
                 dz_daily_cm = dz_base_cm
             else:
-                dx_daily_cm = round((x - prev_x) * 100.0, 2)
-                dy_daily_cm = round((y - prev_y) * 100.0, 2)
-                dz_daily_cm = round((z - prev_z) * 100.0, 2) if (z is not None and prev_z is not None) else None
-            r_daily_cm = round(math.hypot(dx_daily_cm, dy_daily_cm), 2)
+                dx_daily_cm = round((x - prev_x) * 100.0, 3)
+                dy_daily_cm = round((y - prev_y) * 100.0, 3)
+                dz_daily_cm = round((z - prev_z) * 100.0, 3) if (z is not None and prev_z is not None) else None
+            r_daily_cm = round(math.hypot(dx_daily_cm, dy_daily_cm), 3)
 
             cat, color = classify_geotech_daily_shift(r_daily_cm)
             obs_date = str(rd["obs_date"])[:10]

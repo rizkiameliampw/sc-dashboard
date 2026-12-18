@@ -98,9 +98,11 @@
     adminAliases: [],
     selectedAdminLocs: new Set(),
     geotechStakes: [],
+    geotechAreas: [],
+    geotechAreaFilter: "",
     geotechBbox: null,
     geotechShape: "triangle",
-    geotechVisible: true,
+    viewMode: "sc",
     activeGeotechHistory: null,
     geotechTsMode: "radius",
   };
@@ -340,6 +342,7 @@
           type: "symbol",
           source: "geotech-stakes",
           layout: {
+            visibility: "none",
             "icon-image": ["concat", "geo-triangle-", ["get", "status_key"]],
             "icon-size": [
               "interpolate", ["linear"], ["zoom"],
@@ -358,6 +361,7 @@
           source: "geotech-stakes",
           minzoom: 11.5,
           layout: {
+            visibility: "none",
             "text-field": ["get", "stake_name"],
             "text-font": ["Noto Sans Bold"],
             "text-size": [
@@ -469,11 +473,12 @@
         map.getCanvas().style.cursor = "";
       });
       if (state.pointsData) {
-        renderPointsToMap(state.pointsData, true);
+        renderPointsToMap(state.pointsData, state.viewMode === "sc");
       }
       if (state.geotechStakes.length) {
         renderGeotechStakesToMap();
       }
+      setDashboardViewMode(state.viewMode, false);
     });
 
     map.on("mousemove", (e) => {
@@ -965,6 +970,10 @@
 
   function applyLabelMode() {
     if (!state.mapReady) return;
+    if (state.viewMode !== "sc") {
+      state.map.setLayoutProperty("survey-labels", "visibility", "none");
+      return;
+    }
     const mode = $("labelModeSelect").value;
     if (mode === "off") {
       state.map.setLayoutProperty("survey-labels", "visibility", "none");
@@ -1247,6 +1256,41 @@
         return;
       }
       searchTimer = setTimeout(async () => {
+        if (state.viewMode === "geotech") {
+          const qUp = q.toUpperCase();
+          const matches = state.geotechStakes
+            .filter((s) => s.stake_name.includes(qUp) || s.area.includes(qUp))
+            .slice(0, 15);
+          if (!matches.length) {
+            dd.innerHTML = `<div class="text-muted">Tidak ditemukan patok "${escapeHtml(q)}"</div>`;
+            dd.classList.remove("hidden");
+            return;
+          }
+          dd.innerHTML = matches
+            .map(
+              (st, i) => `
+              <div class="search-item" data-geo-idx="${i}">
+                <div>
+                  <div class="search-item-id">${escapeHtml(st.stake_name)}</div>
+                  <div class="search-item-meta">${escapeHtml(st.area)} • ${escapeHtml(st.status_category)} • ${escapeHtml(st.latest_date_indo)}</div>
+                </div>
+                <div class="search-item-meta">Base: ${Number(st.r_base_cm || 0).toFixed(2)} cm</div>
+              </div>
+            `
+            )
+            .join("");
+          dd.classList.remove("hidden");
+          dd.querySelectorAll("[data-geo-idx]").forEach((el) => {
+            el.addEventListener("click", () => {
+              const st = matches[Number(el.dataset.geoIdx)];
+              dd.classList.add("hidden");
+              state.map.flyTo({ center: [st.lon, st.lat], zoom: 18, duration: 850 });
+              openGeotechStake(st.id, [st.lon, st.lat]);
+            });
+          });
+          return;
+        }
+
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=15`);
         const data = await res.json();
         const items = data.results || [];
@@ -1899,23 +1943,209 @@
       if (!res.ok) throw new Error("Gagal memuat patok geotech");
       const data = await res.json();
       state.geotechStakes = data.stakes || [];
+      state.geotechAreas = data.areas || [];
       state.geotechBbox = data.bbox || null;
+
+      const tabBadge = $("geotechTabCount");
+      if (tabBadge) tabBadge.textContent = String(state.geotechStakes.length);
+
+      populateGeotechAreaSelect();
+      populateGeotechTsSelect();
+      updateGeotechKpis();
+      renderGeotechStakeList();
 
       if (note) {
         if (!state.geotechStakes.length) {
           note.textContent = "Belum ada data patok. Upload file .xlsx di menu Upload & Kelola → Tab 4.";
         } else {
-          const areasTxt = (data.areas || []).join(", ");
-          note.textContent = `${state.geotechStakes.length} patok aktif (${areasTxt}). Klik patok untuk grafik deviasi.`;
+          const areasTxt = state.geotechAreas.join(", ");
+          note.textContent = `${state.geotechStakes.length} patok aktif (${areasTxt}). Klik patok di daftar atau peta untuk grafik deviasi.`;
         }
       }
 
-      populateGeotechTsSelect();
       if (state.mapReady) {
         renderGeotechStakesToMap();
       }
     } catch (err) {
       if (note) note.textContent = "Gagal memuat data patok geotech.";
+    }
+  }
+
+  function getFilteredGeotechStakes() {
+    if (!state.geotechAreaFilter) return state.geotechStakes;
+    return state.geotechStakes.filter((st) => st.area === state.geotechAreaFilter);
+  }
+
+  function populateGeotechAreaSelect() {
+    const sel = $("geotechAreaSelect");
+    if (!sel) return;
+    const prev = state.geotechAreaFilter || "";
+    sel.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = `Semua Area (${state.geotechStakes.length})`;
+    sel.appendChild(allOpt);
+    state.geotechAreas.forEach((area) => {
+      const cnt = state.geotechStakes.filter((s) => s.area === area).length;
+      const opt = document.createElement("option");
+      opt.value = area;
+      opt.textContent = `${area} (${cnt})`;
+      sel.appendChild(opt);
+    });
+    sel.value = state.geotechAreas.includes(prev) ? prev : "";
+    state.geotechAreaFilter = sel.value;
+  }
+
+  function updateGeotechKpis() {
+    const list = getFilteredGeotechStakes();
+    const safeCnt = list.filter((s) => geotechStatusKey(s.status_category) === "aman").length;
+    const areaCnt = new Set(list.map((s) => s.area)).size;
+    const latestDates = list.map((s) => s.latest_date).filter(Boolean).sort();
+    const latestIso = latestDates.length ? latestDates[latestDates.length - 1] : null;
+
+    if ($("kpiGeoCount")) $("kpiGeoCount").textContent = formatNum(list.length);
+    if ($("kpiGeoAreas")) $("kpiGeoAreas").textContent = formatNum(areaCnt);
+    if ($("kpiGeoSafe")) $("kpiGeoSafe").textContent = `${safeCnt}/${list.length}`;
+    if ($("kpiGeoLatest")) $("kpiGeoLatest").textContent = latestIso ? formatIndoDate(latestIso) : "-";
+  }
+
+  function renderGeotechStakeList() {
+    const box = $("geotechStakeList");
+    if (!box) return;
+    const list = getFilteredGeotechStakes();
+    box.replaceChildren();
+
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "text-muted";
+      empty.textContent = "Belum ada patok monitoring.";
+      box.appendChild(empty);
+      return;
+    }
+
+    const activeId = state.activeGeotechHistory?.stake?.id || null;
+    list.forEach((st) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `geotech-stake-item${activeId === st.id ? " is-selected" : ""}`;
+      const key = geotechStatusKey(st.status_category);
+      btn.innerHTML = `
+        <span class="gsi-left">
+          <span class="gsi-name">${escapeHtml(st.stake_name)}</span>
+          <span class="gsi-area">${escapeHtml(st.area)} • ${escapeHtml(st.latest_date_indo)}</span>
+        </span>
+        <span class="gsi-right">
+          <span class="geo-status-badge is-${key}">${escapeHtml(st.status_category)}</span>
+          <span class="gsi-val">Base ${Number(st.r_base_cm || 0).toFixed(2)} cm</span>
+        </span>
+      `;
+      btn.addEventListener("click", () => {
+        state.map?.flyTo({ center: [st.lon, st.lat], zoom: Math.max(state.map.getZoom(), 17.5), duration: 750 });
+        openGeotechStake(st.id, [st.lon, st.lat]);
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function fitGeotechBounds() {
+    if (!state.map) return;
+    const list = getFilteredGeotechStakes();
+    if (!list.length) return;
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    list.forEach((st) => {
+      if (st.lon < minLon) minLon = st.lon;
+      if (st.lon > maxLon) maxLon = st.lon;
+      if (st.lat < minLat) minLat = st.lat;
+      if (st.lat > maxLat) maxLat = st.lat;
+    });
+    if (minLon === maxLon && minLat === maxLat) {
+      state.map.flyTo({ center: [minLon, minLat], zoom: 17.5, duration: 750 });
+    } else {
+      state.map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 70, maxZoom: 18 });
+    }
+  }
+
+  function renderGeotechLegend() {
+    const title = $("legendTitle");
+    const body = $("legendBody");
+    if (!title || !body) return;
+    title.textContent = "Keamanan Lereng (Harian)";
+    body.innerHTML = `
+      <div class="legend-cat-list">
+        <div class="legend-cat-item"><span class="legend-swatch" style="background:#16a34a"></span><span>&lt; 1 cm — Aman</span></div>
+        <div class="legend-cat-item"><span class="legend-swatch" style="background:#eab308"></span><span>1 – 5 cm — Medium</span></div>
+        <div class="legend-cat-item"><span class="legend-swatch" style="background:#f97316"></span><span>5 – 10 cm — Tinggi</span></div>
+        <div class="legend-cat-item"><span class="legend-swatch" style="background:#ef4444"></span><span>&gt; 10 cm — Extreme</span></div>
+      </div>
+    `;
+  }
+
+  function setDashboardViewMode(mode, shouldFit = true) {
+    const nextMode = mode === "geotech" ? "geotech" : "sc";
+    state.viewMode = nextMode;
+
+    // 1. Update switcher buttons
+    document.querySelectorAll("[data-view-mode]").forEach((btn) => {
+      const active = btn.dataset.viewMode === nextMode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+
+    // 2. Toggle mode-specific sidebar sections & controls
+    document.querySelectorAll("[data-view-only]").forEach((el) => {
+      el.classList.toggle("hidden", el.dataset.viewOnly !== nextMode);
+    });
+
+    // 3. Update search bar & map section header
+    const searchInput = $("quickSearchInput");
+    if (searchInput) {
+      searchInput.placeholder =
+        nextMode === "geotech"
+          ? "Cari & lompat ke nama patok (contoh: HNM-01, MGSP-01)..."
+          : "Cari & lompat ke ID titik (contoh: SC162563)...";
+      searchInput.value = "";
+      $("btnClearQuickSearch")?.classList.add("hidden");
+      $("quickSearchDropdown")?.classList.add("hidden");
+    }
+    const displayTitle = $("mapDisplaySectionTitle");
+    if (displayTitle) {
+      displayTitle.textContent = nextMode === "geotech" ? "Basemap Peta" : "Tampilan Peta & Label ID";
+    }
+
+    // 4. Close popups & mode-specific overlays when switching
+    if (state.popup) {
+      state.popup.remove();
+      state.popup = null;
+    }
+    if (nextMode === "sc") {
+      $("geotechTsPanel")?.classList.add("hidden");
+    }
+
+    // 5. Toggle MapLibre layers cleanly so SC & Geotech never overlap
+    if (state.mapReady && state.map) {
+      const isSc = nextMode === "sc";
+      if (state.map.getLayer("survey-circles")) {
+        state.map.setLayoutProperty("survey-circles", "visibility", isSc ? "visible" : "none");
+      }
+      if (isSc) {
+        applyLabelMode();
+      } else if (state.map.getLayer("survey-labels")) {
+        state.map.setLayoutProperty("survey-labels", "visibility", "none");
+      }
+      updateGeotechLayerStyle();
+    }
+
+    // 6. Update floating legend & fit map bounds
+    if (nextMode === "geotech") {
+      updateGeotechKpis();
+      renderGeotechStakeList();
+      renderGeotechLegend();
+      if (shouldFit) fitGeotechBounds();
+    } else {
+      applyColorMode();
+      if (shouldFit && state.pointsData) {
+        renderPointsToMap(state.pointsData, true);
+      }
     }
   }
 
@@ -1940,7 +2170,8 @@
     const src = state.map.getSource("geotech-stakes");
     if (!src) return;
 
-    const features = state.geotechStakes.map((st) => ({
+    const list = getFilteredGeotechStakes();
+    const features = list.map((st) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [st.lon, st.lat] },
       properties: {
@@ -1960,7 +2191,7 @@
 
   function updateGeotechLayerStyle() {
     if (!state.mapReady || !state.map) return;
-    const vis = state.geotechVisible ? "visible" : "none";
+    const vis = state.viewMode === "geotech" ? "visible" : "none";
     if (state.map.getLayer("geotech-markers")) {
       state.map.setLayoutProperty("geotech-markers", "visibility", vis);
       state.map.setLayoutProperty("geotech-markers", "icon-image", [
@@ -2196,6 +2427,7 @@
     const panel = $("geotechTsPanel");
     if (!panel || !history || !history.stake) return;
     state.activeGeotechHistory = history;
+    renderGeotechStakeList();
 
     const st = history.stake;
     const readings = history.readings || [];
@@ -2362,7 +2594,11 @@
       if (state.pointsData) renderPointsToMap(state.pointsData, true);
     });
     $("btnBrandFit").addEventListener("click", () => {
-      if (state.pointsData) renderPointsToMap(state.pointsData, true);
+      if (state.viewMode === "geotech") {
+        fitGeotechBounds();
+      } else if (state.pointsData) {
+        renderPointsToMap(state.pointsData, true);
+      }
     });
 
     // Export CSV
@@ -2422,25 +2658,27 @@
       applyPointSize(e.target.value);
     });
 
+    // Primary View Mode Switcher (Sample Check SC vs Patok Geotech)
+    document.querySelectorAll("[data-view-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setDashboardViewMode(btn.dataset.viewMode, true);
+      });
+    });
+
     // Geotech Slope Monitoring Controls
-    $("toggleGeotechLayer")?.addEventListener("change", (e) => {
-      state.geotechVisible = e.target.checked;
-      updateGeotechLayerStyle();
+    $("geotechAreaSelect")?.addEventListener("change", (e) => {
+      state.geotechAreaFilter = e.target.value;
+      updateGeotechKpis();
+      renderGeotechStakeList();
+      renderGeotechStakesToMap();
+      fitGeotechBounds();
     });
     $("geotechShapeSelect")?.addEventListener("change", (e) => {
       state.geotechShape = e.target.value === "square" ? "square" : "triangle";
       updateGeotechLayerStyle();
     });
     $("btnGeotechFocus")?.addEventListener("click", () => {
-      if (!state.geotechStakes.length || !state.map) return;
-      if (state.geotechBbox) {
-        const [minLon, minLat, maxLon, maxLat] = state.geotechBbox;
-        if (minLon === maxLon && minLat === maxLat) {
-          state.map.flyTo({ center: [minLon, minLat], zoom: 17.5, duration: 750 });
-        } else {
-          state.map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 60, maxZoom: 18 });
-        }
-      }
+      fitGeotechBounds();
     });
     $("btnCloseGeotechTs")?.addEventListener("click", () => {
       $("geotechTsPanel")?.classList.add("hidden");

@@ -1553,6 +1553,155 @@ dialog.modal-dialog::backdrop {
   line-height: 1;
 }
 
+/* ── VIEW MODE SWITCHER (SAMPLE CHECK vs PATOK GEOTECH) ──────────────────── */
+.view-mode-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surf);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.view-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surf2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.view-mode-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.view-mode-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.25);
+}
+
+.vm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.vm-dot-sc {
+  background: #38bdf8;
+}
+
+.vm-dot-geo {
+  background: #22c55e;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.view-mode-btn.active .vm-dot-sc,
+.view-mode-btn.active .vm-dot-geo {
+  background: #ffffff;
+}
+
+.vm-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--border);
+  color: var(--text-2);
+}
+
+.view-mode-btn.active .vm-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.geotech-stake-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.geotech-stake-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surf);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.geotech-stake-item:hover {
+  border-color: var(--accent);
+  background: var(--surf2);
+}
+
+.geotech-stake-item.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.gsi-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gsi-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gsi-area {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.gsi-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.gsi-val {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
 /* ── GEOTECH SLOPE MONITORING STAKES ─────────────────────────────────────── */
 .geotech-section {
   background: var(--ortho-bg);

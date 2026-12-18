@@ -166,9 +166,22 @@
 
     <!-- LEFT SIDEBAR / DRAWER -->
     <aside id="sidebarPanel" class="sidebar">
+      <!-- Primary View Mode Switcher: Sample Check (SC) vs Patok Geotech -->
+      <div class="view-mode-bar" role="tablist" aria-label="Pilih Tampilan Dashboard">
+        <button type="button" class="view-mode-btn active" id="btnViewSc" data-view-mode="sc" role="tab" aria-selected="true">
+          <span class="vm-dot vm-dot-sc"></span>
+          <span>Sample Check (SC)</span>
+        </button>
+        <button type="button" class="view-mode-btn" id="btnViewGeotech" data-view-mode="geotech" role="tab" aria-selected="false">
+          <span class="vm-dot vm-dot-geo"></span>
+          <span>Patok Geotech</span>
+          <span id="geotechTabCount" class="vm-count">0</span>
+        </button>
+      </div>
+
       <div class="sidebar-scroll">
-        <!-- 1. KPI Summary -->
-        <section class="panel-section">
+        <!-- 1. KPI Summary (Sample Check) -->
+        <section class="panel-section" data-view-only="sc">
           <div class="kpi-grid">
             <div class="kpi-card">
               <div class="kpi-label">Titik Terfilter</div>
@@ -189,8 +202,63 @@
           </div>
         </section>
 
+        <!-- 1b. KPI & Controls (Patok Monitoring Geotech) -->
+        <section class="panel-section hidden" data-view-only="geotech">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Patok</div>
+              <div class="kpi-val accent" id="kpiGeoCount">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Area / Pit</div>
+              <div class="kpi-val" id="kpiGeoAreas">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Status Aman</div>
+              <div class="kpi-val" id="kpiGeoSafe">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Update Terakhir</div>
+              <div class="kpi-val kpi-val-sm" id="kpiGeoLatest">-</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section geotech-section hidden" data-view-only="geotech">
+          <div class="section-head">
+            <h2 class="section-title">Patok Monitoring Geotech</h2>
+            <button id="btnGeotechFocus" class="btn-link btn-xs" type="button" title="Zoom ke semua patok geotech">Fokus Semua</button>
+          </div>
+
+          <div class="geotech-ctrl-row">
+            <div class="field-group flex-1">
+              <label for="geotechAreaSelect">Filter Area / Pit</label>
+              <select id="geotechAreaSelect" class="form-select form-select-sm">
+                <option value="">Semua Area</option>
+              </select>
+            </div>
+            <div class="field-group flex-1">
+              <label for="geotechShapeSelect">Simbol Patok</label>
+              <select id="geotechShapeSelect" class="form-select form-select-sm">
+                <option value="triangle" selected>Segitiga (&#9650;)</option>
+                <option value="square">Kotak (&#9632;)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="geotech-legend-mini">
+            <span class="geo-dot"><i class="geo-sw-aman"></i>&lt;1 cm Aman</span>
+            <span class="geo-dot"><i class="geo-sw-medium"></i>1–5 cm Medium</span>
+            <span class="geo-dot"><i class="geo-sw-tinggi"></i>5–10 cm Tinggi</span>
+            <span class="geo-dot"><i class="geo-sw-extreme"></i>&gt;10 cm Extreme</span>
+          </div>
+
+          <div id="geotechStatusNote" class="ortho-status">Memuat data patok geotech...</div>
+          <div id="geotechStakeList" class="geotech-stake-list"></div>
+        </section>
+
         <!-- 2. Filter Survey Points -->
-        <section class="panel-section">
+        <section class="panel-section" data-view-only="sc">
           <div class="section-head">
             <h2 class="section-title">Filter Titik Koordinat</h2>
             <button id="btnResetFilters" class="btn-link hidden">Reset Semua</button>
@@ -323,44 +391,10 @@
           <div id="orthoStatusNote" class="ortho-status">Memeriksa katalog orthophoto NAS...</div>
         </section>
 
-        <!-- 3b. Slope Monitoring Geotech Stakes -->
-        <section class="panel-section geotech-section">
-          <div class="section-head">
-            <h2 class="section-title">Patok Monitoring Geotech</h2>
-            <label class="switch-wrap" title="Aktifkan/nonaktifkan layer patok monitoring lereng">
-              <input type="checkbox" id="toggleGeotechLayer" checked />
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-
-          <div class="geotech-ctrl-row">
-            <div class="field-group flex-1">
-              <label for="geotechShapeSelect">Simbol Patok</label>
-              <select id="geotechShapeSelect" class="form-select form-select-sm">
-                <option value="triangle" selected>Segitiga (&#9650;)</option>
-                <option value="square">Kotak (&#9632;)</option>
-              </select>
-            </div>
-            <div class="geotech-focus-wrap">
-              <label>&nbsp;</label>
-              <button id="btnGeotechFocus" class="btn btn-outline btn-sm" type="button" title="Zoom ke semua patok monitoring geotech">Fokus Patok</button>
-            </div>
-          </div>
-
-          <div class="geotech-legend-mini">
-            <span class="geo-dot"><i class="geo-sw-aman"></i>&lt;1 cm Aman</span>
-            <span class="geo-dot"><i class="geo-sw-medium"></i>1–5 cm Medium</span>
-            <span class="geo-dot"><i class="geo-sw-tinggi"></i>5–10 cm Tinggi</span>
-            <span class="geo-dot"><i class="geo-sw-extreme"></i>&gt;10 cm Extreme</span>
-          </div>
-
-          <div id="geotechStatusNote" class="ortho-status">Memuat data patok geotech...</div>
-        </section>
-
         <!-- 4. Map Basemap, Color & Label Controls -->
         <section class="panel-section">
           <div class="section-head">
-            <h2 class="section-title">Tampilan Peta & Label ID</h2>
+            <h2 class="section-title" id="mapDisplaySectionTitle">Tampilan Peta &amp; Label ID</h2>
           </div>
 
           <div class="field-group">
@@ -376,7 +410,7 @@
             </select>
           </div>
 
-          <div class="field-group">
+          <div class="field-group" data-view-only="sc">
             <label for="colorModeSelect">Skema Warna Titik</label>
             <select id="colorModeSelect" class="form-select form-select-sm">
               <option value="elevation" selected>Elevasi Z (Gradasi mdpl)</option>
@@ -390,7 +424,7 @@
             </select>
           </div>
 
-          <div class="field-group">
+          <div class="field-group" data-view-only="sc">
             <label for="labelModeSelect">Tampilan Label Kolom ID</label>
             <select id="labelModeSelect" class="form-select form-select-sm">
               <option value="auto" selected>Otomatis Rapi (Anti Tumpang-Tindih)</option>
@@ -399,7 +433,7 @@
             </select>
           </div>
 
-          <div class="field-group">
+          <div class="field-group" data-view-only="sc">
             <div class="slider-header">
               <label for="pointSizeSlider">Ukuran Titik</label>
               <strong id="pointSizeVal">5.5 px</strong>

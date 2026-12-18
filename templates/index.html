@@ -391,6 +391,54 @@
           <div id="orthoStatusNote" class="ortho-status">Memeriksa katalog orthophoto NAS...</div>
         </section>
 
+        <!-- 3b. LiDAR DEM Terrain & Hillshade (NAS /dem) -->
+        <section class="panel-section dem-section">
+          <div class="section-head">
+            <h2 class="section-title">Terrain / DEM LiDAR (NAS)</h2>
+            <label class="switch-wrap" title="Aktifkan/nonaktifkan overlay Hillshade DEM di atas Orthophoto">
+              <input type="checkbox" id="toggleDemHillshade" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="geotech-ctrl-row">
+            <div class="field-group flex-1">
+              <label for="demAreaSelect">Area DEM LiDAR</label>
+              <select id="demAreaSelect" class="form-select form-select-sm">
+                <option value="all">Semua Area (Otomatis)</option>
+              </select>
+            </div>
+            <div class="geotech-focus-wrap">
+              <label>&nbsp;</label>
+              <button id="btnDemFocus" class="btn btn-outline btn-sm" type="button" title="Zoom ke cakupan DEM LiDAR">Fokus DEM</button>
+            </div>
+          </div>
+
+          <div class="dem-toggle-row">
+            <span class="dem-toggle-label">Mode 3D Terrain <small>(klik kanan + geser)</small></span>
+            <label class="switch-wrap" title="Aktifkan elevasi 3D LiDAR asli di peta">
+              <input type="checkbox" id="toggleDem3d" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="ortho-extra-row">
+            <div class="slider-header">
+              <span>Intensitas Hillshade</span>
+              <strong id="demShadeVal">55%</strong>
+            </div>
+            <input id="demShadeSlider" type="range" min="10" max="100" value="55" class="range-slider" />
+
+            <div class="slider-header mt-4">
+              <span>Exaggeration 3D</span>
+              <strong id="demExagVal">1.5x</strong>
+            </div>
+            <input id="demExagSlider" type="range" min="1" max="3" step="0.1" value="1.5" class="range-slider" />
+          </div>
+
+          <div id="demStatusNote" class="ortho-status">Memeriksa katalog DEM LiDAR di NAS...</div>
+        </section>
+
         <!-- 4. Map Basemap, Color & Label Controls -->
         <section class="panel-section">
           <div class="section-head">

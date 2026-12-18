@@ -375,3 +375,37 @@ def test_geotech_monitoring_upload_and_deviations(client):
     assert hist["readings"][1]["status_category"] == "Tinggi"
     # Day 3 (index 2): Y moved from 9572707.385 to 9572707.315 (-7.0 cm)
     assert hist["readings"][2]["dy_daily_cm"] == pytest.approx(-7.0, abs=0.05)
+
+
+def test_lidar_dem_filename_terrarium_encoding_and_api(client, tmp_path):
+    import numpy as np
+    from dem_service import encode_terrarium_rgb, parse_dem_filename
+
+    c, _, _ = client
+
+    parsed = parse_dem_filename("261218_dem_hanoman.tiff")
+    assert parsed["date_iso"] == "2026-12-18"
+    assert parsed["area"] == "HANOMAN"
+    assert parsed["is_standard"] is True
+
+    parsed2 = parse_dem_filename("261215_dem_mega_stockpile.tiff")
+    assert parsed2["date_iso"] == "2026-12-15"
+    assert parsed2["area"] == "MEGA STOCKPILE"
+
+    rgb = encode_terrarium_rgb(np.array([[0.0, 150.5]], dtype=np.float32))
+    assert tuple(rgb[0, 0]) == (128, 0, 0)
+    assert tuple(rgb[0, 1]) == (128, 150, 128)
+
+    dem_dir = str(tmp_path / "dem")
+    dem_cache = str(tmp_path / "dem_cache")
+    os.makedirs(dem_dir, exist_ok=True)
+    os.makedirs(dem_cache, exist_ok=True)
+    sc_app.dem_service.configure(dem_dir=dem_dir, cache_dir=dem_cache)
+
+    r_empty = c.get("/api/dem/layers")
+    assert r_empty.status_code == 200
+    assert r_empty.get_json()["count"] == 0
+
+    r_flat = c.get("/api/dem/all/tiles/15/27425/16736.png")
+    assert r_flat.status_code == 200
+    assert r_flat.mimetype == "image/png"

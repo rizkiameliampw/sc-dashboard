@@ -22,6 +22,7 @@ except ImportError:
     SIMPLE = None
 
 from db import db_manager
+from dem_service import dem_service
 from importer import parse_assay_file, parse_geotech_file, parse_survey_file
 from ortho_service import ortho_service
 
@@ -721,6 +722,26 @@ def api_ortho_tile(layer_id: str, z: int, x: int, y: int):
         return Response(tile_bytes, mimetype=mime)
 
     tile_bytes, mime = ortho_service.render_tile(layer_id, z, x, y)
+    return Response(
+        tile_bytes,
+        mimetype=mime,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+# ── ROUTES: LIDAR DEM TERRAIN & HILLSHADE (NAS /data/orthophoto/dem) ─────────
+@app.route("/api/dem/layers", methods=["GET"])
+def api_dem_layers():
+    return jsonify(dem_service.list_catalog())
+
+
+@app.route("/api/dem/<layer_id>/tiles/<int:z>/<int:x>/<int:y>.png", methods=["GET"])
+def api_dem_tile(layer_id: str, z: int, x: int, y: int):
+    if z < 0 or z > 22 or x < 0 or y < 0:
+        tile_bytes, mime = dem_service.get_flat_tile()
+        return Response(tile_bytes, mimetype=mime)
+
+    tile_bytes, mime = dem_service.render_terrarium_tile(layer_id, z, x, y)
     return Response(
         tile_bytes,
         mimetype=mime,

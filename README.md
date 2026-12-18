@@ -1,6 +1,6 @@
 # Survey SC Geospatial Dashboard (`sc-dashboard`)
 
-Aplikasi WebGIS mandiri untuk **Tim Mining Survey Ceria Corp** yang memvisualisasikan titik koordinat survei `X, Y, Z` (`UTM Zone 51S / EPSG:32751`) beserta data kadar lab **`Ni, Fe, MgO, SiO2`**, label kolom `ID`, filter multi-kriteria (`ID`, `Lokasi`, `Contractor`, `Tanggal`, status/rentang kadar `Ni`), *upload* mingguan 2-tahap (`.xlsx` / `.csv`) berotorisasi Active Directory grup **`Survey-Admin`**, manajemen sanitasi & edit `Lokasi` manual, serta **Historical Weekly Orthophoto** dari mount NAS (`YYYY-WeekWW.kmz` / `.tif` / `.ecw`).
+Aplikasi WebGIS mandiri untuk **Tim Mining Survey & Geotech Ceria Corp** yang memiliki 2 tampilan terpisah (**Sample Check (SC)** dan **Patok Monitoring Geotech**): memvisualisasikan titik koordinat survei `X, Y, Z` (`UTM Zone 51S / EPSG:32751`) beserta data kadar lab **`Ni, Fe, MgO, SiO2`**, label kolom `ID`, filter multi-kriteria, *upload* mingguan (`.xlsx` / `.csv`) berotorisasi Active Directory grup **`Survey-Admin`**, manajemen sanitasi & edit `Lokasi` manual, **Patok Monitoring Lereng (Geotech)** lengkap dengan grafik *Time Series* & *Radius Pergeseran*, **Historical Weekly Orthophoto** dari mount NAS (`YYYY-WeekWW.kmz` / `.tif` / `.ecw`), serta **Overlay Terrain / DEM LiDAR** (Hillshade 2D & 3D Terrain dari GeoTIFF `yymmdd_dem_area.tiff`).
 
 > Catatan: aplikasi ini berjalan di host Docker yang sama dengan cluster NetOps Ceria Corp, tetapi **bukan** bagian dari dashboard NetOps (domain: survey mining). Standar keamanan & modernisasi web yang dipakai tetap sama dengan NetOps — lihat `AGENTS.md` dan `Master Blueprint NetOps Ceria Corp.md` §6, §7, §10.
 
@@ -165,9 +165,54 @@ Begitu file baru ditaruh di NAS, dropdown bertingkat **[Tahun]** + **[Minggu]** 
 
 Lihat `ecw-sdk/README_ECW_SDK.md` dan `ecw-sdk/convert_ecw_to_tif.bat` untuk panduan konversi `.ecw` → `.tif` (COG).
 
+> **Catatan:** Subfolder `dem/` di dalam mount NAS Orthophoto otomatis dieksklusi dari katalog Orthophoto agar file DEM LiDAR tidak bercampur dengan daftar minggu Orthophoto.
+
 ---
 
-## 10. Panduan Deploy Mandiri di Server Tim Mining (Pindah dari `172.18.33.54`)
+## 10. Patok Monitoring Lereng (Geotech) & Tampilan Terpisah
+
+Dashboard menyediakan pemilih mode di bagian atas sidebar (**`Sample Check (SC)`** vs **`Patok Geotech`**), sidebar desktop *collapsible*, serta kartu setting yang bisa di-*minimize/maximize*:
+
+- **Upload Data (`POST /api/upload/geotech` — Modal Upload & Kelola → Tab `4. Patok Geotech`)**:
+  - Menerima workbook `.xlsx` format multi-sheet & blok horizontal (`2026_Monitoring_Geotech.xlsx`): 1 sheet = 1 Area/Pit, berisi blok `NAMA PATOK`, `Koordinat (Y, X, Z)`, `BASE KOORDINAT`, dan baris tanggal pengukuran harian.
+  - Koordinat Base (`EPSG:32751`) diproyeksikan otomatis ke WGS84; deviasi dihitung langsung dari koordinat mentah dalam satuan **`cm` (presisi 3 desimal / `0.000 cm`)**.
+- **Klasifikasi Warna Keamanan Lereng** (berdasarkan pergeseran horizontal harian `r_daily_cm`):
+  - **`< 1 cm`**: **Aman** (Hijau `#16a34a`)
+  - **`1–5 cm`**: **Medium** (Kuning `#eab308`)
+  - **`5–10 cm`**: **Tinggi** (Orange `#f97316`)
+  - **`> 10 cm`**: **Extreme** (Merah `#ef4444`)
+- **Simbol & Panel Inspektor Kanan (Draggable)**:
+  - Patok ditampilkan dengan simbol **Segitiga (▲)** atau **Kotak (■)** + label nama patok.
+  - Klik patok membuka popup mini di peta dan **Panel Inspektor Kanan terpadu** berisi Base Koordinat, kartu **Deviasi Harian** (`tgl X → tgl X-1`), kartu **Deviasi dari Base** (`tgl X → Base`), **Grafik Time Series interaktif** (klik titik tanggal mana pun untuk memeriksa deviasi hari tersebut), serta **Grafik Radius Pergeseran (XY)** lengkap dengan *Center Point* `(0, 0)` dan lingkaran hijau **Safety Radius `10 cm`**.
+
+---
+
+## 11. Overlay Terrain / DEM LiDAR (Hillshade 2D & 3D Terrain)
+
+Taruh file DEM LiDAR GeoTIFF per area (mis. area patok monitoring lereng) di subfolder **`dem/`** di dalam mount NAS Orthophoto (`/data/orthophoto/dem/`, atau override via env `DEM_DIR`) dengan penamaan standar:
+
+- **`yymmdd_dem_area.tiff`** *(contoh: `261215_dem_megastockpile.tiff`, `261129_dem_arjuna.tiff`, juga mendukung `.tif`)*
+
+Fitur yang tersedia di section **Terrain / DEM LiDAR (NAS)**:
+- **Mosaic Otomatis (`Semua Area`)** maupun pilihan area spesifik + tombol **Fokus DEM**; file terbaru otomatis diprioritaskan pada area yang tumpang-tindih.
+- **Overlay Hillshade (2D)** dengan slider **Intensitas Hillshade** (`10%–100%`) yang menempel di atas Orthophoto dan di bawah titik SC/Geotech.
+- **Mode 3D Terrain** (`MapLibre setTerrain`, tile **Terrarium RGB PNG lossless** dengan *disk cache* di `/data/tile-cache/dem/`) + slider **Exaggeration 3D** (`1.0x–3.0x`); putar/miringkan peta 3D dengan **klik kanan + geser**.
+
+---
+
+## 12. Struktur Modul Frontend
+
+Frontend tetap *offline-first* (tanpa bundler/Node runtime) dan dipecah menjadi modul terfokus yang berbagi namespace `window.SC`:
+- `static/js/dashboard.js` — inti peta, `window.SC`, Sample Check (SC), filter, search, `boot()`
+- `static/js/geotech.js` — Patok Monitoring Geotech, switcher view `SC vs Geotech`, Panel Inspektor Kanan & grafik SVG
+- `static/js/auth-admin.js` — Login/Logout AD, menu user, Modal Upload & Kelola (4 tab + riwayat batch)
+- `static/js/dem.js` — Layer Terrain / DEM LiDAR (Hillshade 2D & 3D Terrain)
+- `static/js/ortho.js` — Layer Orthophoto historis (NAS)
+- `static/css/style.css` & `static/css/geotech.css` — styling inti & modul Geotech/DEM
+
+---
+
+## 13. Panduan Deploy Mandiri di Server Tim Mining (Pindah dari `172.18.33.54`)
 
 Jika aplikasi dideploy di server Linux terpisah milik **Tim Mining** (yang belum memiliki network `netops_netops`), ikuti 4 langkah penyesuaian berikut:
 
@@ -213,7 +258,7 @@ Lalu set di file `.env`: `NAS_ORTHO_PATH=/mnt/nas-mining/orthophoto`. *(Catatan:
 
 ---
 
-## 11. Troubleshooting
+## 14. Troubleshooting
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|

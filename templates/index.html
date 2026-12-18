@@ -502,27 +502,39 @@
         <div id="legendBody" class="legend-body"></div>
       </div>
 
-      <!-- Floating Geotech Time-Series Panel (Top-Right, left of zoom controls) -->
-      <aside id="geotechTsPanel" class="geotech-ts-panel hidden" aria-label="Grafik Deviasi Base Koordinat">
-        <div class="geotech-ts-head">
+      <!-- Unified Right-Side Geotech Inspector Panel (Draggable, Anti-Overlap) -->
+      <aside id="geotechTsPanel" class="geotech-ts-panel hidden" aria-label="Inspektor Patok Geotech">
+        <div id="geotechTsDragHandle" class="geotech-ts-head is-draggable" title="Seret untuk menggeser panel">
           <div class="geotech-ts-title-wrap">
-            <div class="geotech-ts-title">Deviasi dari Base (Time Series)</div>
-            <div class="geotech-ts-sub" id="geotechTsSub">Pilih patok di peta untuk melihat grafik</div>
+            <div class="geotech-ts-title">
+              <span class="geo-drag-grip" aria-hidden="true">&#8942;&#8942;</span>
+              <span id="geotechTsTitle">Inspektor Patok Geotech</span>
+            </div>
+            <div class="geotech-ts-sub" id="geotechTsSub">Pilih patok di peta untuk melihat detail</div>
           </div>
           <div class="geotech-ts-actions">
             <select id="geotechTsSelect" class="form-select form-select-sm geotech-ts-select" aria-label="Pilih Patok Geotech"></select>
-            <button id="btnCloseGeotechTs" type="button" class="geotech-ts-close" aria-label="Tutup grafik">&times;</button>
+            <button id="btnCloseGeotechTs" type="button" class="geotech-ts-close" aria-label="Tutup panel">&times;</button>
           </div>
         </div>
-        <div class="geotech-ts-modebar">
-          <div class="geotech-ts-pills" role="group" aria-label="Mode Grafik">
-            <button type="button" class="geotech-pill active" data-ts-mode="radius">Radius XY (cm)</button>
-            <button type="button" class="geotech-pill" data-ts-mode="components">&Delta;X / &Delta;Y / &Delta;Z (cm)</button>
+
+        <div class="geotech-inspector-body">
+          <div id="geotechDetailWrap" class="geotech-detail-wrap"></div>
+
+          <div class="geotech-card-block">
+            <div class="geotech-ts-modebar">
+              <div class="geotech-ts-pills" role="group" aria-label="Mode Grafik Time Series">
+                <button type="button" class="geotech-pill active" data-ts-mode="radius">Radius XY (cm)</button>
+                <button type="button" class="geotech-pill" data-ts-mode="components">&Delta;X / &Delta;Y / &Delta;Z (cm)</button>
+              </div>
+              <span id="geotechTsBadge" class="geo-status-badge">Aman</span>
+            </div>
+            <div id="geotechTsChartWrap" class="geotech-ts-chart-wrap"></div>
+            <div id="geotechTsFooter" class="geotech-ts-footer"></div>
           </div>
-          <span id="geotechTsBadge" class="geo-status-badge">Aman</span>
+
+          <div id="geotechRadiusWrap" class="geo-radius-box"></div>
         </div>
-        <div id="geotechTsChartWrap" class="geotech-ts-chart-wrap"></div>
-        <div id="geotechTsFooter" class="geotech-ts-footer"></div>
       </aside>
 
       <!-- Bottom Coordinate & Zoom Readout Bar -->

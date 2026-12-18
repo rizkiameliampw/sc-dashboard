@@ -2434,7 +2434,8 @@
     const latest = st.latest;
 
     panel.classList.remove("hidden");
-    $("geotechTsSub").textContent = `${st.stake_name} • ${st.area} • ${readings.length} hari monitoring`;
+    if ($("geotechTsTitle")) $("geotechTsTitle").textContent = `${st.stake_name} — Monitoring Geotech`;
+    $("geotechTsSub").textContent = `${st.area} • ${readings.length} hari • Update ${latest ? latest.date_indo : "-"}`;
 
     const sel = $("geotechTsSelect");
     if (sel) sel.value = String(st.id);
@@ -2447,6 +2448,35 @@
       badge.className = `geo-status-badge is-${key}`;
     }
 
+    // 1. Base Coordinates + Daily & Base Deviation Cards
+    const detailWrap = $("geotechDetailWrap");
+    if (detailWrap) {
+      detailWrap.innerHTML = `
+        <table class="popup-table">
+          <tr><td>Base X (Easting)</td><td>${formatNum(st.base_x, 3)} m</td></tr>
+          <tr><td>Base Y (Northing)</td><td>${formatNum(st.base_y, 3)} m</td></tr>
+          <tr><td>Base Z (Elevasi)</td><td>${st.base_z !== null ? formatNum(st.base_z, 3) + " mdpl" : "-"}</td></tr>
+        </table>
+        <div class="geo-dev-grid">
+          <div class="geo-dev-card">
+            <div class="geo-dev-title">Deviasi Harian</div>
+            <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
+            <div class="geo-dev-row geo-dev-total"><span>Resultan XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(3) + " cm" : "-"}</strong></div>
+          </div>
+          <div class="geo-dev-card">
+            <div class="geo-dev-title">Deviasi dari Base</div>
+            <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
+            <div class="geo-dev-row geo-dev-total"><span>Radius XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(3) + " cm" : "-"}</strong></div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 2. Time-Series Chart
     $("geotechTsChartWrap").innerHTML = buildGeotechTimeSeriesSvg(st, readings, state.geotechTsMode);
 
     const footer = $("geotechTsFooter");
@@ -2465,6 +2495,28 @@
           `<span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>`;
       }
     }
+
+    // 3. Radius Target Chart (XY + Safety Radius 10 cm)
+    const radiusWrap = $("geotechRadiusWrap");
+    if (radiusWrap) {
+      const radiusStatus = latest
+        ? latest.within_safety_radius
+          ? `<span style="color:#16a34a;font-weight:700;">Dalam Safety Radius</span>`
+          : `<span style="color:#dc2626;font-weight:700;">Melewati Safety Radius!</span>`
+        : "-";
+      radiusWrap.innerHTML = `
+        <div class="geo-radius-head">
+          <span>Grafik Radius Pergeseran (${escapeHtml(st.stake_name)})</span>
+          <span>${radiusStatus}</span>
+        </div>
+        ${buildGeotechRadiusSvg(st, readings)}
+        <div class="geo-radius-legend">
+          <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
+          <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center Point</span>
+          <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety Radius (${st.safety_radius_cm} cm)</span>
+        </div>
+      `;
+    }
   }
 
   async function openGeotechStake(stakeId, coords) {
@@ -2473,80 +2525,80 @@
       if (!res.ok) return;
       const history = await res.json();
       const st = history.stake;
-      const readings = history.readings || [];
       const latest = st.latest;
 
       renderGeotechTimeSeriesPanel(history);
 
+      // Show a compact non-obtrusive mini marker popup on the map; full details live in the right inspector panel
       const cat = latest ? latest.status_category : "Aman";
       const key = geotechStatusKey(cat);
-      const radiusStatus = latest
-        ? latest.within_safety_radius
-          ? `<span style="color:#16a34a;font-weight:700;">Dalam Safety Radius</span>`
-          : `<span style="color:#dc2626;font-weight:700;">Melewati Safety Radius!</span>`
-        : "-";
-
-      const html = `
-        <div class="geo-popup-wrap">
-          <div class="popup-head">
-            <span class="popup-id">${escapeHtml(st.stake_name)}</span>
+      const miniHtml = `
+        <div class="geo-mini-popup">
+          <div class="geo-mini-head">
+            <span class="geo-mini-name">${escapeHtml(st.stake_name)}</span>
             <span class="geo-status-badge is-${key}">${escapeHtml(cat)}</span>
           </div>
-          <div class="geo-popup-meta">
-            <span>Area: <strong>${escapeHtml(st.area)}</strong></span>
-            <span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>
-          </div>
-          <div class="geo-popup-body">
-            <div class="geo-popup-left">
-              <table class="popup-table">
-                <tr><td>Base X (Easting)</td><td>${formatNum(st.base_x, 3)} m</td></tr>
-                <tr><td>Base Y (Northing)</td><td>${formatNum(st.base_y, 3)} m</td></tr>
-                <tr><td>Base Z (Elevasi)</td><td>${st.base_z !== null ? formatNum(st.base_z, 3) + " mdpl" : "-"}</td></tr>
-              </table>
-
-              <div class="geo-dev-grid">
-                <div class="geo-dev-card">
-                  <div class="geo-dev-title">Deviasi Harian</div>
-                  <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(3) + " cm" : "-"}</strong></div>
-                </div>
-                <div class="geo-dev-card">
-                  <div class="geo-dev-title">Deviasi Base</div>
-                  <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
-                  <div class="geo-dev-row geo-dev-total"><span>XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(3) + " cm" : "-"}</strong></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="geo-radius-box">
-              <div class="geo-radius-head">
-                <span>Radius (${escapeHtml(st.stake_name)})</span>
-                <span>${radiusStatus}</span>
-              </div>
-              ${buildGeotechRadiusSvg(st, readings)}
-              <div class="geo-radius-legend">
-                <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
-                <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center</span>
-                <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety ${st.safety_radius_cm} cm</span>
-              </div>
-            </div>
+          <div class="geo-mini-sub">
+            Harian: <strong>${latest ? Number(latest.r_daily_cm).toFixed(3) + " cm" : "-"}</strong> •
+            Base: <strong>${latest ? Number(latest.r_base_cm).toFixed(3) + " cm" : "-"}</strong>
           </div>
         </div>
       `;
 
       const targetCoords = coords || [st.lon, st.lat];
       if (state.popup) state.popup.remove();
-      state.popup = new maplibregl.Popup({ closeButton: true, maxWidth: "565px" })
+      state.popup = new maplibregl.Popup({ closeButton: true, maxWidth: "250px", offset: 14 })
         .setLngLat(targetCoords)
-        .setHTML(html)
+        .setHTML(miniHtml)
         .addTo(state.map);
     } catch (_) {
       // Ignore transient network errors
     }
+  }
+
+  function setupGeotechPanelDrag() {
+    const panel = $("geotechTsPanel");
+    const handle = $("geotechTsDragHandle");
+    const stage = document.querySelector(".map-stage");
+    if (!panel || !handle || !stage) return;
+
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("select, button, input")) return;
+      dragging = true;
+      const panelRect = panel.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      origLeft = panelRect.left - stageRect.left;
+      origTop = panelRect.top - stageRect.top;
+      startX = e.clientX;
+      startY = e.clientY;
+      panel.style.left = `${origLeft}px`;
+      panel.style.top = `${origTop}px`;
+      panel.style.right = "auto";
+      handle.setPointerCapture?.(e.pointerId);
+    });
+
+    handle.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const stageRect = stage.getBoundingClientRect();
+      const maxLeft = Math.max(8, stageRect.width - panel.offsetWidth - 8);
+      const maxTop = Math.max(8, stageRect.height - 60);
+      const nextLeft = Math.min(maxLeft, Math.max(8, origLeft + (e.clientX - startX)));
+      const nextTop = Math.min(maxTop, Math.max(8, origTop + (e.clientY - startY)));
+      panel.style.left = `${nextLeft}px`;
+      panel.style.top = `${nextTop}px`;
+    });
+
+    const endDrag = () => {
+      dragging = false;
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
   }
 
   // ── EVENT WIRING & STARTUP ────────────────────────────────────────────────
@@ -2704,8 +2756,15 @@
       fitGeotechBounds();
     });
     $("btnCloseGeotechTs")?.addEventListener("click", () => {
-      $("geotechTsPanel")?.classList.add("hidden");
+      const panel = $("geotechTsPanel");
+      if (panel) {
+        panel.classList.add("hidden");
+        panel.style.left = "";
+        panel.style.top = "";
+        panel.style.right = "";
+      }
     });
+    setupGeotechPanelDrag();
     $("geotechTsSelect")?.addEventListener("change", (e) => {
       const sid = Number(e.target.value);
       const st = state.geotechStakes.find((s) => s.id === sid);

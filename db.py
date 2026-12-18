@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sqlite3
 import time
@@ -7,7 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from importer import format_indo_date, sanitize_lokasi, sanitize_upper
+from importer import classify_geotech_daily_shift, format_indo_date, sanitize_lokasi, sanitize_upper
 
 try:
     import psycopg2
@@ -201,6 +202,33 @@ class DatabaseManager:
                         CREATE INDEX IF NOT EXISTS idx_sp_ni ON survey_points (ni);
                         CREATE INDEX IF NOT EXISTS idx_sp_fid_exact ON survey_points (feature_id);
                         CREATE INDEX IF NOT EXISTS idx_sp_fid_trgm ON survey_points USING GIN (feature_id gin_trgm_ops);
+
+                        CREATE TABLE IF NOT EXISTS geotech_stakes (
+                            id SERIAL PRIMARY KEY,
+                            stake_name TEXT NOT NULL UNIQUE,
+                            area TEXT NOT NULL,
+                            base_x DOUBLE PRECISION NOT NULL,
+                            base_y DOUBLE PRECISION NOT NULL,
+                            base_z DOUBLE PRECISION,
+                            lon DOUBLE PRECISION NOT NULL,
+                            lat DOUBLE PRECISION NOT NULL,
+                            safety_radius_cm DOUBLE PRECISION NOT NULL DEFAULT 10.0,
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+
+                        CREATE TABLE IF NOT EXISTS geotech_readings (
+                            id BIGSERIAL PRIMARY KEY,
+                            batch_id INTEGER REFERENCES upload_batches(id) ON DELETE CASCADE,
+                            stake_id INTEGER NOT NULL REFERENCES geotech_stakes(id) ON DELETE CASCADE,
+                            obs_date DATE NOT NULL,
+                            x_utm DOUBLE PRECISION NOT NULL,
+                            y_utm DOUBLE PRECISION NOT NULL,
+                            z_elev DOUBLE PRECISION,
+                            UNIQUE (stake_id, obs_date)
+                        );
+
+                        CREATE INDEX IF NOT EXISTS idx_geo_readings_stake_date ON geotech_readings (stake_id, obs_date);
+                        CREATE INDEX IF NOT EXISTS idx_geo_readings_batch ON geotech_readings (batch_id);
                         """
                     )
                     cur.execute("SELECT COUNT(*) FROM users;")
@@ -291,6 +319,33 @@ class DatabaseManager:
                     CREATE INDEX IF NOT EXISTS idx_sp_contractor ON survey_points (contractor);
                     CREATE INDEX IF NOT EXISTS idx_sp_fid ON survey_points (feature_id);
                     CREATE INDEX IF NOT EXISTS idx_sp_ni ON survey_points (ni);
+
+                    CREATE TABLE IF NOT EXISTS geotech_stakes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        stake_name TEXT NOT NULL UNIQUE,
+                        area TEXT NOT NULL,
+                        base_x REAL NOT NULL,
+                        base_y REAL NOT NULL,
+                        base_z REAL,
+                        lon REAL NOT NULL,
+                        lat REAL NOT NULL,
+                        safety_radius_cm REAL NOT NULL DEFAULT 10.0,
+                        updated_at TEXT DEFAULT (datetime('now','localtime'))
+                    );
+
+                    CREATE TABLE IF NOT EXISTS geotech_readings (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        batch_id INTEGER REFERENCES upload_batches(id) ON DELETE CASCADE,
+                        stake_id INTEGER NOT NULL REFERENCES geotech_stakes(id) ON DELETE CASCADE,
+                        obs_date TEXT NOT NULL,
+                        x_utm REAL NOT NULL,
+                        y_utm REAL NOT NULL,
+                        z_elev REAL,
+                        UNIQUE (stake_id, obs_date)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_geo_readings_stake_date ON geotech_readings (stake_id, obs_date);
+                    CREATE INDEX IF NOT EXISTS idx_geo_readings_batch ON geotech_readings (batch_id);
                     """
                 )
                 if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
@@ -1297,6 +1352,419 @@ class DatabaseManager:
         for r in rows:
             r["date_indo"] = format_indo_date(r.get("survey_date"))
         return rows
+
+    # ── GEOTECH SLOPE MONITORING STAKES ───────────────────────────────────────
+    @staticmethod
+    def _enrich_geotech_series(stake: Dict[str, Any], raw_readings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        base_x = float(stake["base_x"])
+        base_y = float(stake["base_y"])
+        base_z = float(stake["base_z"]) if stake.get("base_z") is not None else None
+        safety_r = float(stake.get("safety_radius_cm") or 10.0)
+
+        enriched: List[Dict[str, Any]] = []
+        prev_x = base_x
+        prev_y = base_y
+        prev_z = base_z
+
+        for idx, rd in enumerate(raw_readings):
+            x = float(rd["x_utm"])
+            y = float(rd["y_utm"])
+            z = float(rd["z_elev"]) if rd.get("z_elev") is not None else None
+
+            dx_base_cm = round((x - base_x) * 100.0, 2)
+            dy_base_cm = round((y - base_y) * 100.0, 2)
+            dz_base_cm = round((z - base_z) * 100.0, 2) if (z is not None and base_z is not None) else None
+            r_base_cm = round(math.hypot(dx_base_cm, dy_base_cm), 2)
+
+            if idx == 0:
+                dx_daily_cm = dx_base_cm
+                dy_daily_cm = dy_base_cm
+                dz_daily_cm = dz_base_cm
+            else:
+                dx_daily_cm = round((x - prev_x) * 100.0, 2)
+                dy_daily_cm = round((y - prev_y) * 100.0, 2)
+                dz_daily_cm = round((z - prev_z) * 100.0, 2) if (z is not None and prev_z is not None) else None
+            r_daily_cm = round(math.hypot(dx_daily_cm, dy_daily_cm), 2)
+
+            cat, color = classify_geotech_daily_shift(r_daily_cm)
+            obs_date = str(rd["obs_date"])[:10]
+            enriched.append(
+                {
+                    "obs_date": obs_date,
+                    "date_indo": format_indo_date(obs_date),
+                    "x_utm": round(x, 4),
+                    "y_utm": round(y, 4),
+                    "z_elev": round(z, 4) if z is not None else None,
+                    "dx_daily_cm": dx_daily_cm,
+                    "dy_daily_cm": dy_daily_cm,
+                    "dz_daily_cm": dz_daily_cm,
+                    "r_daily_cm": r_daily_cm,
+                    "dx_base_cm": dx_base_cm,
+                    "dy_base_cm": dy_base_cm,
+                    "dz_base_cm": dz_base_cm,
+                    "r_base_cm": r_base_cm,
+                    "status_category": cat,
+                    "status_color": color,
+                    "within_safety_radius": r_base_cm <= safety_r,
+                }
+            )
+            prev_x, prev_y, prev_z = x, y, z
+
+        return enriched
+
+    def upsert_geotech_batch(
+        self,
+        parsed: Dict[str, Any],
+        filename: str,
+        uploaded_by: str = "admin",
+    ) -> Dict[str, Any]:
+        stakes = parsed.get("stakes") or []
+        readings = parsed.get("readings") or []
+        warnings = parsed.get("warnings") or []
+        areas = parsed.get("areas") or []
+
+        inserted_rows = 0
+        updated_rows = 0
+
+        with self.connection() as conn:
+            if self.engine == "postgres":
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO upload_batches
+                            (batch_type, filename, uploaded_by, total_rows, inserted_rows, updated_rows,
+                             skipped_duplicates, warning_count, warnings_json)
+                        VALUES (%s, %s, %s, %s, 0, 0, 0, %s, %s::jsonb)
+                        RETURNING id;
+                        """,
+                        ("geotech", filename, uploaded_by, len(readings), len(warnings), json.dumps(warnings)),
+                    )
+                    batch_id = cur.fetchone()[0]
+
+                    stake_id_map: Dict[str, int] = {}
+                    for st in stakes:
+                        cur.execute(
+                            """
+                            INSERT INTO geotech_stakes
+                                (stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm, updated_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                            ON CONFLICT (stake_name) DO UPDATE SET
+                                area = EXCLUDED.area,
+                                base_x = EXCLUDED.base_x,
+                                base_y = EXCLUDED.base_y,
+                                base_z = EXCLUDED.base_z,
+                                lon = EXCLUDED.lon,
+                                lat = EXCLUDED.lat,
+                                safety_radius_cm = EXCLUDED.safety_radius_cm,
+                                updated_at = NOW()
+                            RETURNING id;
+                            """,
+                            (
+                                st["stake_name"],
+                                st["area"],
+                                st["base_x"],
+                                st["base_y"],
+                                st["base_z"],
+                                st["lon"],
+                                st["lat"],
+                                st.get("safety_radius_cm", 10.0),
+                            ),
+                        )
+                        stake_id_map[st["stake_name"]] = int(cur.fetchone()[0])
+
+                    for rd in readings:
+                        sid = stake_id_map.get(rd["stake_name"])
+                        if sid is None:
+                            continue
+                        cur.execute(
+                            """
+                            INSERT INTO geotech_readings (batch_id, stake_id, obs_date, x_utm, y_utm, z_elev)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (stake_id, obs_date) DO UPDATE SET
+                                batch_id = EXCLUDED.batch_id,
+                                x_utm = EXCLUDED.x_utm,
+                                y_utm = EXCLUDED.y_utm,
+                                z_elev = EXCLUDED.z_elev
+                            RETURNING (xmax = 0) AS is_insert;
+                            """,
+                            (batch_id, sid, rd["obs_date"], rd["x_utm"], rd["y_utm"], rd["z_elev"]),
+                        )
+                        is_insert = bool(cur.fetchone()[0])
+                        if is_insert:
+                            inserted_rows += 1
+                        else:
+                            updated_rows += 1
+
+                    cur.execute(
+                        "UPDATE upload_batches SET inserted_rows = %s, updated_rows = %s WHERE id = %s;",
+                        (inserted_rows, updated_rows, batch_id),
+                    )
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO upload_batches
+                        (batch_type, filename, uploaded_by, total_rows, inserted_rows, updated_rows,
+                         skipped_duplicates, warning_count, warnings_json)
+                    VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?)
+                    """,
+                    ("geotech", filename, uploaded_by, len(readings), len(warnings), json.dumps(warnings)),
+                )
+                batch_id = int(cur.lastrowid)
+
+                stake_id_map = {}
+                for st in stakes:
+                    conn.execute(
+                        """
+                        INSERT INTO geotech_stakes
+                            (stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
+                        ON CONFLICT(stake_name) DO UPDATE SET
+                            area = excluded.area,
+                            base_x = excluded.base_x,
+                            base_y = excluded.base_y,
+                            base_z = excluded.base_z,
+                            lon = excluded.lon,
+                            lat = excluded.lat,
+                            safety_radius_cm = excluded.safety_radius_cm,
+                            updated_at = datetime('now','localtime')
+                        """,
+                        (
+                            st["stake_name"],
+                            st["area"],
+                            st["base_x"],
+                            st["base_y"],
+                            st["base_z"],
+                            st["lon"],
+                            st["lat"],
+                            st.get("safety_radius_cm", 10.0),
+                        ),
+                    )
+                    row = conn.execute(
+                        "SELECT id FROM geotech_stakes WHERE stake_name = ?",
+                        (st["stake_name"],),
+                    ).fetchone()
+                    stake_id_map[st["stake_name"]] = int(row[0])
+
+                for rd in readings:
+                    sid = stake_id_map.get(rd["stake_name"])
+                    if sid is None:
+                        continue
+                    ex = conn.execute(
+                        "SELECT id FROM geotech_readings WHERE stake_id = ? AND obs_date = ?",
+                        (sid, rd["obs_date"]),
+                    ).fetchone()
+                    if ex:
+                        conn.execute(
+                            """
+                            UPDATE geotech_readings
+                            SET batch_id = ?, x_utm = ?, y_utm = ?, z_elev = ?
+                            WHERE id = ?
+                            """,
+                            (batch_id, rd["x_utm"], rd["y_utm"], rd["z_elev"], int(ex[0])),
+                        )
+                        updated_rows += 1
+                    else:
+                        conn.execute(
+                            """
+                            INSERT INTO geotech_readings (batch_id, stake_id, obs_date, x_utm, y_utm, z_elev)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            (batch_id, sid, rd["obs_date"], rd["x_utm"], rd["y_utm"], rd["z_elev"]),
+                        )
+                        inserted_rows += 1
+
+                conn.execute(
+                    "UPDATE upload_batches SET inserted_rows = ?, updated_rows = ? WHERE id = ?",
+                    (inserted_rows, updated_rows, batch_id),
+                )
+
+        return {
+            "batch_id": batch_id,
+            "filename": filename,
+            "areas": areas,
+            "stakes_count": len(stakes),
+            "total_rows": len(readings),
+            "inserted_rows": inserted_rows,
+            "updated_rows": updated_rows,
+            "warning_count": len(warnings),
+            "warnings": warnings[:25],
+        }
+
+    def list_geotech_stakes(self) -> Dict[str, Any]:
+        date_expr = "obs_date::text" if self.engine == "postgres" else "obs_date"
+        with self.connection() as conn:
+            if self.engine == "postgres":
+                with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                    cur.execute(
+                        """
+                        SELECT id, stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm
+                        FROM geotech_stakes
+                        ORDER BY area ASC, stake_name ASC;
+                        """
+                    )
+                    stakes = [dict(r) for r in cur.fetchall()]
+                    cur.execute(
+                        f"""
+                        SELECT stake_id, {date_expr} AS obs_date, x_utm, y_utm, z_elev
+                        FROM geotech_readings
+                        ORDER BY stake_id ASC, obs_date ASC;
+                        """
+                    )
+                    all_readings = [dict(r) for r in cur.fetchall()]
+            else:
+                stakes = [
+                    dict(r)
+                    for r in conn.execute(
+                        """
+                        SELECT id, stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm
+                        FROM geotech_stakes
+                        ORDER BY area ASC, stake_name ASC
+                        """
+                    ).fetchall()
+                ]
+                all_readings = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"""
+                        SELECT stake_id, {date_expr} AS obs_date, x_utm, y_utm, z_elev
+                        FROM geotech_readings
+                        ORDER BY stake_id ASC, obs_date ASC
+                        """
+                    ).fetchall()
+                ]
+
+        readings_by_stake: Dict[int, List[Dict[str, Any]]] = {}
+        for rd in all_readings:
+            readings_by_stake.setdefault(int(rd["stake_id"]), []).append(rd)
+
+        result_stakes: List[Dict[str, Any]] = []
+        min_lon = min_lat = float("inf")
+        max_lon = max_lat = float("-inf")
+        areas = set()
+
+        for st in stakes:
+            sid = int(st["id"])
+            series = self._enrich_geotech_series(st, readings_by_stake.get(sid, []))
+            latest = series[-1] if series else None
+            lon_f = float(st["lon"])
+            lat_f = float(st["lat"])
+            if lon_f < min_lon:
+                min_lon = lon_f
+            if lon_f > max_lon:
+                max_lon = lon_f
+            if lat_f < min_lat:
+                min_lat = lat_f
+            if lat_f > max_lat:
+                max_lat = lat_f
+            areas.add(st["area"])
+
+            result_stakes.append(
+                {
+                    "id": sid,
+                    "stake_name": st["stake_name"],
+                    "area": st["area"],
+                    "base_x": round(float(st["base_x"]), 4),
+                    "base_y": round(float(st["base_y"]), 4),
+                    "base_z": round(float(st["base_z"]), 4) if st["base_z"] is not None else None,
+                    "lon": round(lon_f, 7),
+                    "lat": round(lat_f, 7),
+                    "safety_radius_cm": float(st.get("safety_radius_cm") or 10.0),
+                    "reading_count": len(series),
+                    "latest_date": latest["obs_date"] if latest else None,
+                    "latest_date_indo": latest["date_indo"] if latest else "-",
+                    "dx_daily_cm": latest["dx_daily_cm"] if latest else 0.0,
+                    "dy_daily_cm": latest["dy_daily_cm"] if latest else 0.0,
+                    "dz_daily_cm": latest["dz_daily_cm"] if latest else None,
+                    "r_daily_cm": latest["r_daily_cm"] if latest else 0.0,
+                    "dx_base_cm": latest["dx_base_cm"] if latest else 0.0,
+                    "dy_base_cm": latest["dy_base_cm"] if latest else 0.0,
+                    "dz_base_cm": latest["dz_base_cm"] if latest else None,
+                    "r_base_cm": latest["r_base_cm"] if latest else 0.0,
+                    "status_category": latest["status_category"] if latest else "Aman",
+                    "status_color": latest["status_color"] if latest else "#16a34a",
+                    "within_safety_radius": latest["within_safety_radius"] if latest else True,
+                }
+            )
+
+        bbox = [min_lon, min_lat, max_lon, max_lat] if result_stakes else None
+        return {
+            "count": len(result_stakes),
+            "areas": sorted(areas),
+            "bbox": bbox,
+            "stakes": result_stakes,
+        }
+
+    def get_geotech_stake_history(self, stake_id: int) -> Optional[Dict[str, Any]]:
+        ph = "%s" if self.engine == "postgres" else "?"
+        date_expr = "obs_date::text" if self.engine == "postgres" else "obs_date"
+        with self.connection() as conn:
+            if self.engine == "postgres":
+                with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                    cur.execute(
+                        f"""
+                        SELECT id, stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm
+                        FROM geotech_stakes
+                        WHERE id = {ph};
+                        """,
+                        (stake_id,),
+                    )
+                    st = cur.fetchone()
+                    if not st:
+                        return None
+                    st = dict(st)
+                    cur.execute(
+                        f"""
+                        SELECT {date_expr} AS obs_date, x_utm, y_utm, z_elev
+                        FROM geotech_readings
+                        WHERE stake_id = {ph}
+                        ORDER BY obs_date ASC;
+                        """,
+                        (stake_id,),
+                    )
+                    raw_readings = [dict(r) for r in cur.fetchall()]
+            else:
+                row = conn.execute(
+                    f"""
+                    SELECT id, stake_name, area, base_x, base_y, base_z, lon, lat, safety_radius_cm
+                    FROM geotech_stakes
+                    WHERE id = {ph}
+                    """,
+                    (stake_id,),
+                ).fetchone()
+                if not row:
+                    return None
+                st = dict(row)
+                raw_readings = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"""
+                        SELECT {date_expr} AS obs_date, x_utm, y_utm, z_elev
+                        FROM geotech_readings
+                        WHERE stake_id = {ph}
+                        ORDER BY obs_date ASC
+                        """,
+                        (stake_id,),
+                    ).fetchall()
+                ]
+
+        series = self._enrich_geotech_series(st, raw_readings)
+        latest = series[-1] if series else None
+        return {
+            "stake": {
+                "id": int(st["id"]),
+                "stake_name": st["stake_name"],
+                "area": st["area"],
+                "base_x": round(float(st["base_x"]), 4),
+                "base_y": round(float(st["base_y"]), 4),
+                "base_z": round(float(st["base_z"]), 4) if st["base_z"] is not None else None,
+                "lon": round(float(st["lon"]), 7),
+                "lat": round(float(st["lat"]), 7),
+                "safety_radius_cm": float(st.get("safety_radius_cm") or 10.0),
+                "reading_count": len(series),
+                "latest": latest,
+            },
+            "readings": series,
+        }
 
 
 db_manager = DatabaseManager()

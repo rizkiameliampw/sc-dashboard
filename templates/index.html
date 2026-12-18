@@ -323,6 +323,40 @@
           <div id="orthoStatusNote" class="ortho-status">Memeriksa katalog orthophoto NAS...</div>
         </section>
 
+        <!-- 3b. Slope Monitoring Geotech Stakes -->
+        <section class="panel-section geotech-section">
+          <div class="section-head">
+            <h2 class="section-title">Patok Monitoring Geotech</h2>
+            <label class="switch-wrap" title="Aktifkan/nonaktifkan layer patok monitoring lereng">
+              <input type="checkbox" id="toggleGeotechLayer" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="geotech-ctrl-row">
+            <div class="field-group flex-1">
+              <label for="geotechShapeSelect">Simbol Patok</label>
+              <select id="geotechShapeSelect" class="form-select form-select-sm">
+                <option value="triangle" selected>Segitiga (&#9650;)</option>
+                <option value="square">Kotak (&#9632;)</option>
+              </select>
+            </div>
+            <div class="geotech-focus-wrap">
+              <label>&nbsp;</label>
+              <button id="btnGeotechFocus" class="btn btn-outline btn-sm" type="button" title="Zoom ke semua patok monitoring geotech">Fokus Patok</button>
+            </div>
+          </div>
+
+          <div class="geotech-legend-mini">
+            <span class="geo-dot"><i class="geo-sw-aman"></i>&lt;1 cm Aman</span>
+            <span class="geo-dot"><i class="geo-sw-medium"></i>1–5 cm Medium</span>
+            <span class="geo-dot"><i class="geo-sw-tinggi"></i>5–10 cm Tinggi</span>
+            <span class="geo-dot"><i class="geo-sw-extreme"></i>&gt;10 cm Extreme</span>
+          </div>
+
+          <div id="geotechStatusNote" class="ortho-status">Memuat data patok geotech...</div>
+        </section>
+
         <!-- 4. Map Basemap, Color & Label Controls -->
         <section class="panel-section">
           <div class="section-head">
@@ -419,6 +453,29 @@
         <div id="legendBody" class="legend-body"></div>
       </div>
 
+      <!-- Floating Geotech Time-Series Panel (Top-Right, left of zoom controls) -->
+      <aside id="geotechTsPanel" class="geotech-ts-panel hidden" aria-label="Grafik Deviasi Base Koordinat">
+        <div class="geotech-ts-head">
+          <div class="geotech-ts-title-wrap">
+            <div class="geotech-ts-title">Deviasi dari Base (Time Series)</div>
+            <div class="geotech-ts-sub" id="geotechTsSub">Pilih patok di peta untuk melihat grafik</div>
+          </div>
+          <div class="geotech-ts-actions">
+            <select id="geotechTsSelect" class="form-select form-select-sm geotech-ts-select" aria-label="Pilih Patok Geotech"></select>
+            <button id="btnCloseGeotechTs" type="button" class="geotech-ts-close" aria-label="Tutup grafik">&times;</button>
+          </div>
+        </div>
+        <div class="geotech-ts-modebar">
+          <div class="geotech-ts-pills" role="group" aria-label="Mode Grafik">
+            <button type="button" class="geotech-pill active" data-ts-mode="radius">Radius XY (cm)</button>
+            <button type="button" class="geotech-pill" data-ts-mode="components">&Delta;X / &Delta;Y / &Delta;Z (cm)</button>
+          </div>
+          <span id="geotechTsBadge" class="geo-status-badge">Aman</span>
+        </div>
+        <div id="geotechTsChartWrap" class="geotech-ts-chart-wrap"></div>
+        <div id="geotechTsFooter" class="geotech-ts-footer"></div>
+      </aside>
+
       <!-- Bottom Coordinate & Zoom Readout Bar -->
       <div class="coord-bar">
         <span id="coordUtmText">UTM 51S: X - , Y -</span>
@@ -469,6 +526,7 @@
         <button type="button" class="tab-btn active" data-tab="tabSurvey" role="tab" aria-selected="true">1. Upload Titik Survey</button>
         <button type="button" class="tab-btn" data-tab="tabAssay" role="tab" aria-selected="false">2. Update Kadar Lab (K–N)</button>
         <button type="button" class="tab-btn" data-tab="tabLokasi" role="tab" aria-selected="false">3. Rapihkan Lokasi</button>
+        <button type="button" class="tab-btn" data-tab="tabGeotech" role="tab" aria-selected="false">4. Patok Geotech</button>
       </div>
       <div class="modal-body">
         <!-- TAB 1: UPLOAD TITIK SURVEY (A-J / A-N) -->
@@ -576,6 +634,28 @@
               <div class="text-muted">Belum ada aturan alias kustom.</div>
             </div>
           </div>
+        </div>
+
+        <!-- TAB 4: UPLOAD MONITORING GEOTECH (PATOK LERENG) -->
+        <div id="tabGeotech" class="tab-pane hidden">
+          <div class="upload-dropzone" id="geotechDropzone">
+            <input type="file" id="geotechFileInput" accept=".xlsx" class="hidden" aria-label="Pilih file monitoring geotech" />
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="var(--accent)" stroke-width="1.8">
+              <polygon points="12 3 21 19 3 19"/>
+              <line x1="12" y1="9" x2="12" y2="14"/><circle cx="12" cy="17" r="0.8" fill="var(--accent)"/>
+            </svg>
+            <div class="dropzone-title">Klik atau seret file <strong>.xlsx</strong> monitoring geotech ke sini</div>
+            <div class="dropzone-sub">
+              Format <code>2026_Monitoring_Geotech.xlsx</code> (1 sheet = 1 area/pit, blok <code>NAMA PATOK</code>, <code>Koordinat Y/X/Z</code>, <code>BASE KOORDINAT</code>, dan baris tanggal pengukuran). Deviasi harian &amp; base (cm) dihitung otomatis.
+            </div>
+            <div id="selectedGeotechBadge" class="selected-file hidden"></div>
+          </div>
+
+          <div class="upload-action-bar">
+            <button id="btnStartGeotechUpload" class="btn btn-primary" type="button" disabled>Proses &amp; Simpan Data Geotech</button>
+          </div>
+
+          <div id="geotechResultBox" class="upload-result hidden"></div>
         </div>
       </div>
     </div>

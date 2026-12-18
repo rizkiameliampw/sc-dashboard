@@ -1552,3 +1552,335 @@ dialog.modal-dialog::backdrop {
   letter-spacing: 0.4px;
   line-height: 1;
 }
+
+/* ── GEOTECH SLOPE MONITORING STAKES ─────────────────────────────────────── */
+.geotech-section {
+  background: var(--ortho-bg);
+  border: 1px solid var(--ortho-border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.geotech-ctrl-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.geotech-ctrl-row .field-group {
+  margin-bottom: 0;
+}
+
+.geotech-focus-wrap label {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.geotech-legend-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 9px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.geo-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.geo-dot i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.geo-sw-aman { background: #16a34a; }
+.geo-sw-medium { background: #eab308; }
+.geo-sw-tinggi { background: #f97316; }
+.geo-sw-extreme { background: #ef4444; }
+
+/* Geotech Status Badge */
+.geo-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #16a34a;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.geo-status-badge.is-medium { background: #ca8a04; }
+.geo-status-badge.is-tinggi { background: #ea580c; }
+.geo-status-badge.is-extreme { background: #dc2626; }
+
+/* Geotech Map Popup */
+.geo-popup-wrap {
+  width: 340px;
+  max-width: 100%;
+}
+
+.geo-popup-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.geo-dev-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.geo-dev-card {
+  background: var(--surf2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+
+.geo-dev-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.geo-dev-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.geo-dev-row strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.geo-dev-row.geo-dev-total {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed var(--border-strong);
+  font-weight: 700;
+}
+
+.geo-radius-box {
+  margin-top: 8px;
+  background: var(--surf2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.geo-radius-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+
+.geo-radius-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.geo-radius-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.geo-rl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.geo-rl-line-red {
+  width: 14px;
+  height: 0;
+  border-top: 2px dotted #ef4444;
+  display: inline-block;
+}
+
+.geo-rl-dot-blue {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0284c7;
+  display: inline-block;
+}
+
+.geo-rl-line-green {
+  width: 14px;
+  height: 0;
+  border-top: 2.5px solid #16a34a;
+  display: inline-block;
+}
+
+/* Floating Time-Series Panel (Top-Right of Map, left of Zoom Controls) */
+.geotech-ts-panel {
+  position: absolute;
+  top: 12px;
+  right: 54px;
+  width: 396px;
+  max-width: calc(100% - 72px);
+  background: var(--legend-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  padding: 10px 12px;
+  z-index: 15;
+  color: var(--text);
+}
+
+.geotech-ts-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.geotech-ts-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.geotech-ts-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.geotech-ts-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.geotech-ts-select {
+  width: 118px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  height: 26px;
+}
+
+.geotech-ts-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surf);
+  color: var(--text-2);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.geotech-ts-close:hover {
+  background: var(--surf2);
+  color: var(--text);
+}
+
+.geotech-ts-modebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.geotech-ts-pills {
+  display: inline-flex;
+  background: var(--surf2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.geotech-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.geotech-pill.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.geotech-ts-chart-wrap {
+  background: var(--surf);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px;
+  min-height: 165px;
+}
+
+.geotech-ts-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.geotech-ts-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+@media (max-width: 768px) {
+  .geotech-ts-panel {
+    top: 8px;
+    right: 48px;
+    width: calc(100% - 58px);
+    padding: 8px 10px;
+  }
+}

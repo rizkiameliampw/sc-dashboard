@@ -22,7 +22,7 @@ except ImportError:
     SIMPLE = None
 
 from db import db_manager
-from importer import parse_assay_file, parse_survey_file
+from importer import parse_assay_file, parse_geotech_file, parse_survey_file
 from ortho_service import ortho_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -578,6 +578,58 @@ def api_upload_assay():
     try:
         os.makedirs(UPLOADS_DIR, exist_ok=True)
         archive_path = os.path.join(UPLOADS_DIR, f"assay_{report['batch_id']}_{safe_name}")
+        with open(archive_path, "wb") as fh:
+            fh.write(raw_bytes)
+    except OSError:
+        pass
+
+    return jsonify({"ok": True, "report": report})
+
+
+# ── ROUTES: GEOTECH SLOPE MONITORING STAKES ──────────────────────────────────
+@app.route("/api/geotech/stakes", methods=["GET"])
+def api_geotech_stakes():
+    return jsonify(db_manager.list_geotech_stakes())
+
+
+@app.route("/api/geotech/stakes/<int:stake_id>/history", methods=["GET"])
+def api_geotech_stake_history(stake_id: int):
+    data = db_manager.get_geotech_stake_history(stake_id)
+    if not data:
+        return jsonify({"error": "Patok monitoring geotech tidak ditemukan."}), 404
+    return jsonify(data)
+
+
+@app.route("/api/upload/geotech", methods=["POST"])
+@api_or_admin_required
+def api_upload_geotech():
+    """Mode 3 Upload: Upload Slope Monitoring Geotech workbook (.xlsx)."""
+    if "file" not in request.files:
+        return jsonify({"error": "File monitoring geotech (.xlsx) wajib dilampirkan."}), 400
+
+    uploaded = request.files["file"]
+    raw_filename = uploaded.filename or "monitoring_geotech.xlsx"
+    if not raw_filename.lower().endswith(".xlsx"):
+        return jsonify({"error": "Format file tidak didukung. Harap unggah file .xlsx (contoh: 2026_Monitoring_Geotech.xlsx)."}), 400
+
+    raw_bytes = uploaded.read()
+    if not raw_bytes:
+        return jsonify({"error": "File kosong."}), 400
+
+    uploader = session.get("username") or ("api-key" if is_valid_api_token() else "admin")
+    safe_name = secure_filename(raw_filename) or "monitoring_geotech.xlsx"
+
+    try:
+        parsed = parse_geotech_file(io.BytesIO(raw_bytes), safe_name, utm_epsg=UTM_EPSG)
+        report = db_manager.upsert_geotech_batch(parsed, filename=raw_filename, uploaded_by=uploader)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    except Exception as err:
+        return jsonify({"error": f"Gagal memproses file geotech: {err}"}), 500
+
+    try:
+        os.makedirs(UPLOADS_DIR, exist_ok=True)
+        archive_path = os.path.join(UPLOADS_DIR, f"geotech_{report['batch_id']}_{safe_name}")
         with open(archive_path, "wb") as fh:
             fh.write(raw_bytes)
     except OSError:

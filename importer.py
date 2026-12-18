@@ -657,3 +657,208 @@ def parse_assay_file(
         "records": records,
         "warnings": warnings,
     }
+
+
+def classify_geotech_daily_shift(r_daily_cm: Optional[float]) -> Tuple[str, str]:
+    """
+    Classify daily slope movement magnitude (cm) per Keamanan_Lereng.xlsx:
+    - < 1 cm    -> Aman (Hijau)
+    - 1 - 5 cm  -> Medium (Kuning)
+    - 5 - 10 cm -> Tinggi (Orange)
+    - > 10 cm   -> Extreme (Merah)
+    """
+    if r_daily_cm is None or math.isnan(r_daily_cm):
+        return "Aman", "#16a34a"
+    val = abs(float(r_daily_cm))
+    if val < 1.0:
+        return "Aman", "#16a34a"
+    if val < 5.0:
+        return "Medium", "#eab308"
+    if val <= 10.0:
+        return "Tinggi", "#f97316"
+    return "Extreme", "#ef4444"
+
+
+def parse_geotech_file(
+    source: Union[str, BinaryIO],
+    filename: str,
+    utm_epsg: int = 32751,
+    safety_radius_cm: float = 10.0,
+) -> Dict[str, Any]:
+    """
+    Parse slope monitoring geotech workbook (format `2026_Monitoring_Geotech.xlsx`):
+    - Each sheet represents an Area/Pit (e.g. ARJUNA, MEGA STOCKPILE, HANOMAN).
+    - Within each sheet, multiple stakes sit side-by-side in horizontal blocks:
+        Row H:   NAMA PATOK | <STAKE_NAME> | ... | Deviasi Harian (cm) | ... | Deviasi dari Base (cm)
+        Row H+1: Koordinat  | Y | X | Z | ...
+        Row H+2: BASE KOORDINAT | base_y | base_x | base_z
+        Row H+3+: <Date> | y_utm | x_utm | z_elev
+    - Automatically detects Y/X/Z column order per block and transforms Base (X, Y) to WGS84 (lon, lat).
+    """
+    lower = (filename or "").lower()
+    if not lower.endswith(".xlsx"):
+        raise ValueError("Format file monitoring geotech harus .xlsx (contoh: 2026_Monitoring_Geotech.xlsx).")
+
+    wb = openpyxl.load_workbook(source, read_only=True, data_only=True)
+    stakes_by_name: Dict[str, Dict[str, Any]] = {}
+    readings_by_key: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    areas_seen: List[str] = []
+    warnings: List[str] = []
+    total_rows = 0
+
+    try:
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            rows = [tuple(r) for r in ws.iter_rows(values_only=True)]
+            if not rows:
+                continue
+
+            area_name = sanitize_upper(sheet_name, default="UMUM")
+
+            # Scan top rows for blocks starting with "NAMA PATOK"
+            header_row_idx: Optional[int] = None
+            block_starts: List[int] = []
+            for r_idx in range(min(6, len(rows))):
+                row_vals = rows[r_idx]
+                found_cols = []
+                for c_idx, cell in enumerate(row_vals):
+                    txt = sanitize_upper(cell, default="")
+                    if txt in ("NAMA PATOK", "PATOK ID", "NAMA_PATOK", "PATOK"):
+                        found_cols.append(c_idx)
+                if found_cols:
+                    header_row_idx = r_idx
+                    block_starts = found_cols
+                    break
+
+            if header_row_idx is None or not block_starts:
+                continue
+
+            if area_name not in areas_seen:
+                areas_seen.append(area_name)
+
+            header_row = rows[header_row_idx]
+            sub_row = rows[header_row_idx + 1] if header_row_idx + 1 < len(rows) else ()
+
+            for c_start in block_starts:
+                # Stake name is typically right next to "NAMA PATOK" (c_start + 1)
+                stake_raw = header_row[c_start + 1] if c_start + 1 < len(header_row) else None
+                stake_name = sanitize_upper(stake_raw, default="")
+                if not stake_name:
+                    continue
+
+                # Detect X, Y, Z offsets from sub-header row (default: Y=+1, X=+2, Z=+3)
+                col_x = c_start + 2
+                col_y = c_start + 1
+                col_z = c_start + 3
+                for offset in (1, 2, 3):
+                    idx = c_start + offset
+                    if idx < len(sub_row):
+                        sub_txt = sanitize_upper(sub_row[idx], default="")
+                        if sub_txt in ("X", "EASTING", "X (EASTING)"):
+                            col_x = idx
+                        elif sub_txt in ("Y", "NORTHING", "Y (NORTHING)"):
+                            col_y = idx
+                        elif sub_txt in ("Z", "ELEVASI", "Z (ELEVASI)", "RL"):
+                            col_z = idx
+
+                base_x: Optional[float] = None
+                base_y: Optional[float] = None
+                base_z: Optional[float] = None
+                stake_readings: List[Dict[str, Any]] = []
+
+                for r_idx in range(header_row_idx + 2, len(rows)):
+                    r = rows[r_idx]
+                    if c_start >= len(r):
+                        continue
+                    label_val = r[c_start]
+                    if label_val is None or str(label_val).strip() == "":
+                        continue
+
+                    x_raw = r[col_x] if col_x < len(r) else None
+                    y_raw = r[col_y] if col_y < len(r) else None
+                    z_raw = r[col_z] if col_z < len(r) else None
+
+                    x_val, _ = parse_float_nullable(x_raw, label="X")
+                    y_val, _ = parse_float_nullable(y_raw, label="Y")
+                    z_val, _ = parse_float_nullable(z_raw, label="Z")
+
+                    label_upper = sanitize_upper(label_val, default="")
+                    if "BASE" in label_upper:
+                        if x_val is not None and y_val is not None and x_val > 1000 and y_val > 1000:
+                            base_x = round(x_val, 4)
+                            base_y = round(y_val, 4)
+                            base_z = round(z_val, 4) if z_val is not None else None
+                        continue
+
+                    obs_date = parse_survey_date(label_val)
+                    if not obs_date:
+                        continue
+
+                    # Skip placeholder zero/empty rows
+                    if x_val is None or y_val is None or x_val <= 1000 or y_val <= 1000:
+                        continue
+
+                    total_rows += 1
+                    stake_readings.append(
+                        {
+                            "stake_name": stake_name,
+                            "obs_date": obs_date,
+                            "x_utm": round(x_val, 4),
+                            "y_utm": round(y_val, 4),
+                            "z_elev": round(z_val, 4) if z_val is not None else None,
+                        }
+                    )
+
+                # If BASE KOORDINAT row was absent, fall back to earliest reading as base
+                if (base_x is None or base_y is None) and stake_readings:
+                    earliest = min(stake_readings, key=lambda item: item["obs_date"])
+                    base_x = earliest["x_utm"]
+                    base_y = earliest["y_utm"]
+                    base_z = earliest["z_elev"]
+                    if len(warnings) < 50:
+                        warnings.append(
+                            f"Patok {stake_name} ({area_name}): baris BASE KOORDINAT tidak ditemukan, memakai tanggal terawal ({earliest['obs_date']}) sebagai base."
+                        )
+
+                if base_x is None or base_y is None:
+                    if len(warnings) < 50:
+                        warnings.append(f"Patok {stake_name} ({area_name}): dilewati karena koordinat base tidak valid.")
+                    continue
+
+                stakes_by_name[stake_name] = {
+                    "stake_name": stake_name,
+                    "area": area_name,
+                    "base_x": base_x,
+                    "base_y": base_y,
+                    "base_z": base_z,
+                    "safety_radius_cm": float(safety_radius_cm),
+                }
+                for rd in stake_readings:
+                    readings_by_key[(stake_name, rd["obs_date"])] = rd
+    finally:
+        wb.close()
+
+    if not stakes_by_name:
+        raise ValueError(
+            "Tidak ditemukan patok monitoring geotech yang valid. Pastikan sheet memiliki blok 'NAMA PATOK', "
+            "'Koordinat (Y, X, Z)', dan 'BASE KOORDINAT'."
+        )
+
+    stakes_list = list(stakes_by_name.values())
+    lons, lats = transform_utm_to_wgs84(
+        [s["base_x"] for s in stakes_list],
+        [s["base_y"] for s in stakes_list],
+        utm_epsg=utm_epsg,
+    )
+    for idx, stake in enumerate(stakes_list):
+        stake["lon"] = round(float(lons[idx]), 7)
+        stake["lat"] = round(float(lats[idx]), 7)
+
+    readings_list = sorted(readings_by_key.values(), key=lambda r: (r["stake_name"], r["obs_date"]))
+    return {
+        "areas": areas_seen,
+        "stakes": stakes_list,
+        "readings": readings_list,
+        "total_rows": total_rows,
+        "warnings": warnings,
+    }

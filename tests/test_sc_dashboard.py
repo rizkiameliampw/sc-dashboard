@@ -293,3 +293,85 @@ def test_kmz_superoverlay_and_local_glyphs(client):
     rendered = Image.open(io.BytesIO(t_res.data))
     assert rendered.size == (256, 256)
     assert rendered.getchannel("A").getextrema()[1] == 255
+
+
+def test_geotech_monitoring_upload_and_deviations(client):
+    c, _, _ = client
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "HANOMAN"
+    # Horizontal block format matching 2026_Monitoring_Geotech.xlsx
+    ws.append([
+        "NAMA PATOK", "HNM-01", None, None, "Deviasi Harian (cm)", None, None, "Deviasi dari Base (cm)", None, None, None,
+        "NAMA PATOK", "HNM-02", None, None, "Deviasi Harian (cm)",
+    ])
+    ws.append([
+        "Koordinat", "Y", "X", "Z", "Y", "X", "Z", "Y", "X", "Z", None,
+        "Koordinat", "Y", "X", "Z",
+    ])
+    ws.append([
+        "BASE KOORDINAT", 9572677.570, 311029.260, 130.186, None, None, None, None, None, None, None,
+        "BASE KOORDINAT", 9572707.326, 311050.404, 131.841,
+    ])
+    # Day 1 = base, Day 2 = shifted +5.9 cm Y, +0.1 cm X on HNM-02; +5.1 cm Y on HNM-01
+    ws.append([
+        46357, 9572677.570, 311029.260, 130.186, 0, 0, 0, 0, 0, 0, None,
+        46357, 9572707.326, 311050.404, 131.841,
+    ])
+    ws.append([
+        46358, 9572677.621, 311029.259, 130.183, None, None, None, None, None, None, None,
+        46358, 9572707.385, 311050.405, 131.831,
+    ])
+    ws.append([
+        46359, 9572677.555, 311029.260, 130.187, None, None, None, None, None, None, None,
+        46359, 9572707.315, 311050.416, 131.841,
+    ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_bytes = buf.getvalue()
+
+    # 1. Unauthenticated upload rejected
+    r_unauth = c.post(
+        "/api/upload/geotech",
+        data={"file": (io.BytesIO(xlsx_bytes), "2026_Monitoring_Geotech.xlsx")},
+        content_type="multipart/form-data",
+    )
+    assert r_unauth.status_code == 401
+
+    # 2. Authenticated upload via API key succeeds
+    r_up = c.post(
+        "/api/upload/geotech",
+        headers={"X-API-Key": "test-api-key-123"},
+        data={"file": (io.BytesIO(xlsx_bytes), "2026_Monitoring_Geotech.xlsx")},
+        content_type="multipart/form-data",
+    )
+    assert r_up.status_code == 200
+    rep = r_up.get_json()["report"]
+    assert rep["stakes_count"] == 2
+    assert rep["inserted_rows"] == 6
+    assert "HANOMAN" in rep["areas"]
+
+    # 3. List stakes returns computed latest daily & base deviations in cm
+    r_list = c.get("/api/geotech/stakes")
+    assert r_list.status_code == 200
+    list_data = r_list.get_json()
+    assert list_data["count"] == 2
+    hnm2 = next(s for s in list_data["stakes"] if s["stake_name"] == "HNM-02")
+    assert -3.88 < hnm2["lat"] < -3.85
+    assert 121.28 < hnm2["lon"] < 121.33
+    assert hnm2["dx_base_cm"] == pytest.approx(1.2, abs=0.05)
+    assert hnm2["dy_base_cm"] == pytest.approx(-1.1, abs=0.05)
+    assert hnm2["within_safety_radius"] is True
+
+    # 4. Stake history returns full chronological time series
+    r_hist = c.get(f"/api/geotech/stakes/{hnm2['id']}/history")
+    assert r_hist.status_code == 200
+    hist = r_hist.get_json()
+    assert len(hist["readings"]) == 3
+    # Day 2 (index 1): Y shifted +5.9 cm from base -> Tinggi (5-10 cm)
+    assert hist["readings"][1]["dy_daily_cm"] == pytest.approx(5.9, abs=0.05)
+    assert hist["readings"][1]["status_category"] == "Tinggi"
+    # Day 3 (index 2): Y moved from 9572707.385 to 9572707.315 (-7.0 cm)
+    assert hist["readings"][2]["dy_daily_cm"] == pytest.approx(-7.0, abs=0.05)

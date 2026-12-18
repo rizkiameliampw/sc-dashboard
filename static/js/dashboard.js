@@ -93,9 +93,16 @@
     user: { logged_in: false, username: "", role: "" },
     selectedUploadFile: null,
     selectedAssayFile: null,
+    selectedGeotechFile: null,
     adminLocations: [],
     adminAliases: [],
     selectedAdminLocs: new Set(),
+    geotechStakes: [],
+    geotechBbox: null,
+    geotechShape: "triangle",
+    geotechVisible: true,
+    activeGeotechHistory: null,
+    geotechTsMode: "radius",
   };
 
   // ── HELPERS ───────────────────────────────────────────────────────────────
@@ -268,6 +275,10 @@
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
         },
+        "geotech-stakes": {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        },
       },
       layers: [
         {
@@ -324,8 +335,108 @@
             "text-halo-width": 1.8,
           },
         },
+        {
+          id: "geotech-markers",
+          type: "symbol",
+          source: "geotech-stakes",
+          layout: {
+            "icon-image": ["concat", "geo-triangle-", ["get", "status_key"]],
+            "icon-size": [
+              "interpolate", ["linear"], ["zoom"],
+              10, 0.52,
+              14, 0.72,
+              18, 0.92,
+              21, 1.08
+            ],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        },
+        {
+          id: "geotech-labels",
+          type: "symbol",
+          source: "geotech-stakes",
+          minzoom: 11.5,
+          layout: {
+            "text-field": ["get", "stake_name"],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": [
+              "interpolate", ["linear"], ["zoom"],
+              11.5, 10.5,
+              16, 12.5,
+              20, 14
+            ],
+            "text-offset": [0, 1.35],
+            "text-anchor": "top",
+            "text-allow-overlap": false,
+            "text-padding": 3,
+          },
+          paint: {
+            "text-color": "#fef08a",
+            "text-halo-color": "rgba(15, 23, 42, 0.96)",
+            "text-halo-width": 2.0,
+          },
+        },
       ],
     };
+  }
+
+  function createGeotechMarkerImage(shape, fillHex) {
+    const size = 40;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, size, size);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.45)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1.5;
+
+    ctx.beginPath();
+    if (shape === "square") {
+      const pad = 7;
+      ctx.rect(pad, pad, size - pad * 2, size - pad * 2);
+    } else {
+      ctx.moveTo(size / 2, 5);
+      ctx.lineTo(size - 5, size - 6);
+      ctx.lineTo(5, size - 6);
+      ctx.closePath();
+    }
+    ctx.fillStyle = fillHex;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // Inner center dot for survey stake visual clarity
+    ctx.beginPath();
+    ctx.arc(size / 2, shape === "square" ? size / 2 : size * 0.62, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    return ctx.getImageData(0, 0, size, size);
+  }
+
+  function registerGeotechIcons(map) {
+    const palette = {
+      aman: "#16a34a",
+      medium: "#eab308",
+      tinggi: "#f97316",
+      extreme: "#ef4444",
+    };
+    ["triangle", "square"].forEach((shape) => {
+      Object.entries(palette).forEach(([key, color]) => {
+        const name = `geo-${shape}-${key}`;
+        if (!map.hasImage(name)) {
+          map.addImage(name, createGeotechMarkerImage(shape, color), { pixelRatio: 2 });
+        }
+      });
+    });
   }
 
   function initMap() {
@@ -344,14 +455,24 @@
 
     map.on("load", () => {
       state.mapReady = true;
+      registerGeotechIcons(map);
       map.on("mouseenter", "survey-circles", () => {
         map.getCanvas().style.cursor = "pointer";
       });
       map.on("mouseleave", "survey-circles", () => {
         map.getCanvas().style.cursor = "";
       });
+      map.on("mouseenter", "geotech-markers", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "geotech-markers", () => {
+        map.getCanvas().style.cursor = "";
+      });
       if (state.pointsData) {
         renderPointsToMap(state.pointsData, true);
+      }
+      if (state.geotechStakes.length) {
+        renderGeotechStakesToMap();
       }
     });
 
@@ -367,8 +488,18 @@
       $("coordZoomText").textContent = `Zoom: ${map.getZoom().toFixed(1)}`;
     });
 
+    map.on("click", "geotech-markers", (e) => {
+      if (!e.features || !e.features.length) return;
+      const feat = e.features[0];
+      const sid = Number(feat.properties.id);
+      const coords = feat.geometry.coordinates.slice();
+      openGeotechStake(sid, coords);
+    });
+
     map.on("click", "survey-circles", (e) => {
       if (!e.features || !e.features.length) return;
+      const geoHits = map.queryRenderedFeatures(e.point, { layers: ["geotech-markers"] });
+      if (geoHits && geoHits.length) return;
       showPointPopup(e.features[0]);
     });
 
@@ -1271,13 +1402,15 @@
           (b) => `
           <tr>
             <td>#${b.id}</td>
-            <td><span class="batch-tag ${b.batch_type === "assay" ? "assay" : "survey"}">${b.batch_type === "assay" ? "Kadar" : "Survey"}</span></td>
+            <td><span class="batch-tag ${b.batch_type === "assay" ? "assay" : "survey"}">${b.batch_type === "assay" ? "Kadar" : b.batch_type === "geotech" ? "Geotech" : "Survey"}</span></td>
             <td><strong>${escapeHtml(b.filename)}</strong></td>
             <td>${escapeHtml(b.uploaded_by)}</td>
             <td>${escapeHtml(b.uploaded_at || "-")}</td>
             <td>${
               b.batch_type === "assay"
                 ? `${formatNum(b.updated_rows)} update`
+                : b.batch_type === "geotech"
+                ? `${formatNum(b.inserted_rows)} masuk${b.updated_rows ? ` / ${formatNum(b.updated_rows)} upd` : ""}`
                 : `${formatNum(b.active_points)} aktif${b.updated_rows ? ` / ${formatNum(b.updated_rows)} upd` : ""}`
             }</td>
             <td>
@@ -1295,15 +1428,19 @@
       tbody.querySelectorAll("[data-del-batch]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const bid = btn.dataset.delBatch;
-          const isAssay = btn.dataset.btype === "assay";
-          const msg = isAssay
-            ? `Hapus catatan riwayat update kadar #${bid}? (Titik koordinat survei tidak ikut terhapus)`
-            : `Hapus batch #${bid} beserta seluruh titik koordinatnya?`;
+          const btype = btn.dataset.btype;
+          const msg =
+            btype === "assay"
+              ? `Hapus catatan riwayat update kadar #${bid}? (Titik koordinat survei tidak ikut terhapus)`
+              : btype === "geotech"
+              ? `Hapus batch monitoring geotech #${bid} beserta data pengukuran hariannya?`
+              : `Hapus batch #${bid} beserta seluruh titik koordinatnya?`;
           if (!confirm(msg)) return;
           const delRes = await fetch(`/api/batches/${bid}`, { method: "DELETE" });
           if (delRes.ok) {
             await fetchFilterMetadata();
             await fetchAndRenderPoints(false);
+            await fetchAndRenderGeotechStakes();
             await refreshBatchesTable();
           }
         });
@@ -1346,6 +1483,7 @@
       $("uploadResultBox").classList.add("hidden");
       $("assayResultBox").classList.add("hidden");
       $("locMergeResult").classList.add("hidden");
+      $("geotechResultBox")?.classList.add("hidden");
       openDialog("uploadModal");
       refreshBatchesTable();
       refreshAdminLocations();
@@ -1602,6 +1740,72 @@
         btn.textContent = "Gabungkan / Ubah Nama Lokasi";
       }
     });
+
+    // Tab 4: Geotech Slope Monitoring Upload (.xlsx)
+    const gdz = $("geotechDropzone");
+    const geoInput = $("geotechFileInput");
+    const selectGeotechFile = (file) => {
+      if (!file) return;
+      state.selectedGeotechFile = file;
+      const badge = $("selectedGeotechBadge");
+      badge.textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+      badge.classList.remove("hidden");
+      $("btnStartGeotechUpload").disabled = false;
+    };
+
+    if (gdz && geoInput) {
+      gdz.addEventListener("click", () => geoInput.click());
+      geoInput.addEventListener("change", () => selectGeotechFile(geoInput.files[0]));
+      gdz.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        gdz.classList.add("dragover");
+      });
+      gdz.addEventListener("dragleave", () => gdz.classList.remove("dragover"));
+      gdz.addEventListener("drop", (e) => {
+        e.preventDefault();
+        gdz.classList.remove("dragover");
+        if (e.dataTransfer.files.length) selectGeotechFile(e.dataTransfer.files[0]);
+      });
+
+      $("btnStartGeotechUpload").addEventListener("click", async () => {
+        if (!state.selectedGeotechFile) return;
+        const btn = $("btnStartGeotechUpload");
+        const resBox = $("geotechResultBox");
+        btn.disabled = true;
+        btn.textContent = "Memproses Data Geotech...";
+        resBox.classList.add("hidden");
+
+        try {
+          const fd = new FormData();
+          fd.append("file", state.selectedGeotechFile);
+          const res = await fetch("/api/upload/geotech", { method: "POST", body: fd });
+          const data = await res.json();
+          if (!res.ok) {
+            resBox.className = "upload-result is-error";
+            resBox.textContent = data.error || "Gagal memproses file geotech.";
+            return;
+          }
+          const rep = data.report;
+          resBox.className = "upload-result is-ok";
+          resBox.innerHTML =
+            `<strong>Upload Geotech Berhasil!</strong> Batch #${rep.batch_id} (${escapeHtml(rep.filename)}): ` +
+            `<strong>${formatNum(rep.stakes_count)}</strong> patok (${escapeHtml((rep.areas || []).join(", "))}), ` +
+            `<strong>${formatNum(rep.inserted_rows)}</strong> pengukuran baru` +
+            (rep.updated_rows ? `, <strong>${formatNum(rep.updated_rows)}</strong> diperbarui` : "") +
+            `.`;
+
+          state.selectedGeotechFile = null;
+          geoInput.value = "";
+          $("selectedGeotechBadge").classList.add("hidden");
+
+          await fetchAndRenderGeotechStakes();
+          await refreshBatchesTable();
+        } finally {
+          btn.textContent = "Proses & Simpan Data Geotech";
+          btn.disabled = !state.selectedGeotechFile;
+        }
+      });
+    }
   }
 
   async function refreshAdminLocations() {
@@ -1670,6 +1874,443 @@
         if (res.ok) await refreshAdminLocations();
       });
     });
+  }
+
+  // ── GEOTECH SLOPE MONITORING STAKES (MAP, POPUP, RADIUS & TIME SERIES) ───
+  function formatSignedCm(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
+    const num = Number(val);
+    const sign = num > 0 ? "+" : "";
+    return `${sign}${num.toFixed(2)} cm`;
+  }
+
+  function geotechStatusKey(cat) {
+    const c = String(cat || "Aman").toLowerCase();
+    if (c === "extreme") return "extreme";
+    if (c === "tinggi") return "tinggi";
+    if (c === "medium") return "medium";
+    return "aman";
+  }
+
+  async function fetchAndRenderGeotechStakes() {
+    const note = $("geotechStatusNote");
+    try {
+      const res = await fetch("/api/geotech/stakes");
+      if (!res.ok) throw new Error("Gagal memuat patok geotech");
+      const data = await res.json();
+      state.geotechStakes = data.stakes || [];
+      state.geotechBbox = data.bbox || null;
+
+      if (note) {
+        if (!state.geotechStakes.length) {
+          note.textContent = "Belum ada data patok. Upload file .xlsx di menu Upload & Kelola → Tab 4.";
+        } else {
+          const areasTxt = (data.areas || []).join(", ");
+          note.textContent = `${state.geotechStakes.length} patok aktif (${areasTxt}). Klik patok untuk grafik deviasi.`;
+        }
+      }
+
+      populateGeotechTsSelect();
+      if (state.mapReady) {
+        renderGeotechStakesToMap();
+      }
+    } catch (err) {
+      if (note) note.textContent = "Gagal memuat data patok geotech.";
+    }
+  }
+
+  function populateGeotechTsSelect() {
+    const sel = $("geotechTsSelect");
+    if (!sel) return;
+    const prev = sel.value;
+    sel.replaceChildren();
+    state.geotechStakes.forEach((st) => {
+      const opt = document.createElement("option");
+      opt.value = String(st.id);
+      opt.textContent = `${st.stake_name} (${st.area})`;
+      sel.appendChild(opt);
+    });
+    if (prev && state.geotechStakes.some((s) => String(s.id) === prev)) {
+      sel.value = prev;
+    }
+  }
+
+  function renderGeotechStakesToMap() {
+    if (!state.mapReady || !state.map) return;
+    const src = state.map.getSource("geotech-stakes");
+    if (!src) return;
+
+    const features = state.geotechStakes.map((st) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [st.lon, st.lat] },
+      properties: {
+        id: st.id,
+        stake_name: st.stake_name,
+        area: st.area,
+        status_category: st.status_category,
+        status_key: geotechStatusKey(st.status_category),
+        r_daily_cm: st.r_daily_cm,
+        r_base_cm: st.r_base_cm,
+      },
+    }));
+
+    src.setData({ type: "FeatureCollection", features });
+    updateGeotechLayerStyle();
+  }
+
+  function updateGeotechLayerStyle() {
+    if (!state.mapReady || !state.map) return;
+    const vis = state.geotechVisible ? "visible" : "none";
+    if (state.map.getLayer("geotech-markers")) {
+      state.map.setLayoutProperty("geotech-markers", "visibility", vis);
+      state.map.setLayoutProperty("geotech-markers", "icon-image", [
+        "concat",
+        `geo-${state.geotechShape}-`,
+        ["get", "status_key"],
+      ]);
+    }
+    if (state.map.getLayer("geotech-labels")) {
+      state.map.setLayoutProperty("geotech-labels", "visibility", vis);
+    }
+  }
+
+  function buildGeotechRadiusSvg(stake, readings) {
+    const W = 290;
+    const H = 260;
+    const padL = 36;
+    const padR = 16;
+    const padT = 16;
+    const padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const side = Math.min(plotW, plotH);
+    const ox = padL + (plotW - side) / 2;
+    const oy = padT + (plotH - side) / 2;
+    const cx = ox + side / 2;
+    const cy = oy + side / 2;
+
+    const safetyR = Number(stake.safety_radius_cm || 10);
+    let maxAbs = Math.max(15, safetyR * 1.5);
+    readings.forEach((r) => {
+      maxAbs = Math.max(maxAbs, Math.abs(r.dx_base_cm || 0), Math.abs(r.dy_base_cm || 0));
+    });
+    // Round up to clean step of 5 cm
+    const limit = Math.ceil(maxAbs / 5) * 5;
+    const scale = (side / 2) / limit;
+    const toX = (xCm) => cx + xCm * scale;
+    const toY = (yCm) => cy - yCm * scale;
+
+    // Grid lines every 5 cm (or limit/3)
+    const step = limit <= 15 ? 5 : limit <= 30 ? 10 : Math.ceil(limit / 3 / 5) * 5;
+    const gridLines = [];
+    const tickLabels = [];
+    for (let v = -limit; v <= limit; v += step) {
+      const gx = toX(v);
+      const gy = toY(v);
+      const isZero = v === 0;
+      const stroke = isZero ? "var(--text)" : "var(--border-strong)";
+      const sw = isZero ? "1.6" : "0.7";
+      const op = isZero ? "0.9" : "0.55";
+      gridLines.push(
+        `<line x1="${gx.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${gx.toFixed(1)}" y2="${(oy + side).toFixed(1)}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" />`
+      );
+      gridLines.push(
+        `<line x1="${ox.toFixed(1)}" y1="${gy.toFixed(1)}" x2="${(ox + side).toFixed(1)}" y2="${gy.toFixed(1)}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" />`
+      );
+      if (!isZero) {
+        const lbl = v < 0 ? `(${Math.abs(v).toFixed(0)})` : `${v.toFixed(0)}`;
+        tickLabels.push(
+          `<text x="${gx.toFixed(1)}" y="${(cy + 12).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="var(--text-3)">${lbl}</text>`
+        );
+        tickLabels.push(
+          `<text x="${(cx - 4).toFixed(1)}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="var(--text-3)">${lbl}</text>`
+        );
+      }
+    }
+
+    // Trajectory polyline starting from (0,0) -> each reading
+    const pts = [{ x: 0, y: 0, dt: "Base" }];
+    readings.forEach((r) => {
+      pts.push({ x: Number(r.dx_base_cm || 0), y: Number(r.dy_base_cm || 0), dt: r.obs_date });
+    });
+    const polyStr = pts.map((p) => `${toX(p.x).toFixed(1)},${toY(p.y).toFixed(1)}`).join(" ");
+    const dots = pts
+      .slice(1)
+      .map((p, idx) => {
+        const isLast = idx === pts.length - 2;
+        return `<circle cx="${toX(p.x).toFixed(1)}" cy="${toY(p.y).toFixed(1)}" r="${isLast ? 3.5 : 2.2}" fill="#ef4444" stroke="#ffffff" stroke-width="0.9"><title>${escapeHtml(p.dt)}: X=${p.x.toFixed(2)} cm, Y=${p.y.toFixed(2)} cm</title></circle>`;
+      })
+      .join("");
+
+    const rPx = safetyR * scale;
+    return `
+      <svg class="geo-radius-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik Radius Pergeseran ${escapeHtml(stake.stake_name)}">
+        <defs>
+          <marker id="geoArrowRed" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+          </marker>
+        </defs>
+        <rect x="${ox.toFixed(1)}" y="${oy.toFixed(1)}" width="${side.toFixed(1)}" height="${side.toFixed(1)}" fill="var(--surf)" stroke="var(--border-strong)" stroke-width="1" />
+        ${gridLines.join("")}
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rPx.toFixed(1)}" fill="rgba(22, 163, 74, 0.06)" stroke="#16a34a" stroke-width="2.2" />
+        ${pts.length > 1 ? `<polyline points="${polyStr}" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="2.5 2.5" marker-end="url(#geoArrowRed)" />` : ""}
+        ${dots}
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.6" fill="#0284c7" stroke="#ffffff" stroke-width="1.2"><title>Center Point (Base: 0, 0)</title></circle>
+        ${tickLabels.join("")}
+        <text x="${(ox + side / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text-2)">x (cm)</text>
+        <text x="11" y="${(oy + side / 2).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text-2)" transform="rotate(-90 11 ${(oy + side / 2).toFixed(1)})">y (cm)</text>
+      </svg>
+    `;
+  }
+
+  function buildGeotechTimeSeriesSvg(stake, readings, mode) {
+    const W = 368;
+    const H = 162;
+    const padL = 38;
+    const padR = 14;
+    const padT = 14;
+    const padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    if (!readings || !readings.length) {
+      return `<div class="text-muted">Belum ada data pengukuran harian untuk patok ini.</div>`;
+    }
+
+    const safetyR = Number(stake.safety_radius_cm || 10);
+    const n = readings.length;
+    const xAt = (i) => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+
+    let minV = 0;
+    let maxV = safetyR * 1.15;
+    if (mode === "radius") {
+      readings.forEach((r) => {
+        maxV = Math.max(maxV, Number(r.r_base_cm || 0) * 1.15);
+      });
+      maxV = Math.max(2, Math.ceil(maxV / 2) * 2);
+    } else {
+      minV = -2;
+      maxV = 2;
+      readings.forEach((r) => {
+        ["dx_base_cm", "dy_base_cm", "dz_base_cm"].forEach((k) => {
+          if (r[k] !== null && r[k] !== undefined) {
+            minV = Math.min(minV, Number(r[k]));
+            maxV = Math.max(maxV, Number(r[k]));
+          }
+        });
+      });
+      const pad = Math.max(1, (maxV - minV) * 0.15);
+      minV = Math.floor(minV - pad);
+      maxV = Math.ceil(maxV + pad);
+    }
+
+    const span = Math.max(0.01, maxV - minV);
+    const yAt = (v) => padT + plotH - ((v - minV) / span) * plotH;
+
+    // Horizontal gridlines (4 ticks)
+    const grid = [];
+    for (let t = 0; t <= 4; t++) {
+      const v = minV + (span * t) / 4;
+      const y = yAt(v);
+      grid.push(
+        `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="0.8" />`
+      );
+      grid.push(
+        `<text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="var(--muted)">${v.toFixed(1)}</text>`
+      );
+    }
+
+    // X-axis date labels (at most 5 evenly spaced)
+    const xLabels = [];
+    const maxTicks = Math.min(n, 5);
+    const shownIdx = new Set();
+    for (let k = 0; k < maxTicks; k++) {
+      const idx = maxTicks === 1 ? 0 : Math.round((k * (n - 1)) / (maxTicks - 1));
+      if (shownIdx.has(idx)) continue;
+      shownIdx.add(idx);
+      const dt = String(readings[idx].obs_date || "");
+      const shortDt = dt.length >= 10 ? `${dt.slice(8, 10)}/${dt.slice(5, 7)}` : dt;
+      xLabels.push(
+        `<text x="${xAt(idx).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="8.5" fill="var(--muted)">${escapeHtml(shortDt)}</text>`
+      );
+    }
+
+    let seriesMarkup = "";
+    if (mode === "radius") {
+      const pts = readings.map((r, i) => `${xAt(i).toFixed(1)},${yAt(Number(r.r_base_cm || 0)).toFixed(1)}`);
+      const areaPts = `${xAt(0).toFixed(1)},${yAt(0).toFixed(1)} ${pts.join(" ")} ${xAt(n - 1).toFixed(1)},${yAt(0).toFixed(1)}`;
+      const ySafe = yAt(safetyR);
+      const dots = readings
+        .map((r, i) => {
+          const val = Number(r.r_base_cm || 0);
+          const col = val > safetyR ? "#ef4444" : "#0284c7";
+          return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(val).toFixed(1)}" r="3.2" fill="${col}" stroke="#ffffff" stroke-width="1"><title>${escapeHtml(r.date_indo)}: Radius Base = ${val.toFixed(2)} cm (Harian: ${Number(r.r_daily_cm || 0).toFixed(2)} cm)</title></circle>`;
+        })
+        .join("");
+      seriesMarkup = `
+        <line x1="${padL}" y1="${ySafe.toFixed(1)}" x2="${W - padR}" y2="${ySafe.toFixed(1)}" stroke="#16a34a" stroke-width="1.3" stroke-dasharray="4 3" />
+        <text x="${W - padR - 2}" y="${(ySafe - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="700" fill="#16a34a">Safety ${safetyR} cm</text>
+        <polygon points="${areaPts}" fill="rgba(2, 132, 199, 0.12)" />
+        <polyline points="${pts.join(" ")}" fill="none" stroke="#0284c7" stroke-width="2" />
+        ${dots}
+      `;
+    } else {
+      const yZero = yAt(0);
+      const defs = [
+        { key: "dx_base_cm", label: "ΔX", color: "#0284c7" },
+        { key: "dy_base_cm", label: "ΔY", color: "#ef4444" },
+        { key: "dz_base_cm", label: "ΔZ", color: "#8b5cf6" },
+      ];
+      const lines = defs
+        .map((d) => {
+          const valid = readings
+            .map((r, i) => ({ i, v: r[d.key], dt: r.date_indo }))
+            .filter((p) => p.v !== null && p.v !== undefined);
+          if (!valid.length) return "";
+          const pts = valid.map((p) => `${xAt(p.i).toFixed(1)},${yAt(Number(p.v)).toFixed(1)}`).join(" ");
+          const dots = valid
+            .map(
+              (p) =>
+                `<circle cx="${xAt(p.i).toFixed(1)}" cy="${yAt(Number(p.v)).toFixed(1)}" r="2.6" fill="${d.color}"><title>${escapeHtml(p.dt)}: ${d.label}=${Number(p.v).toFixed(2)} cm</title></circle>`
+            )
+            .join("");
+          return `<polyline points="${pts}" fill="none" stroke="${d.color}" stroke-width="1.8" />${dots}`;
+        })
+        .join("");
+      seriesMarkup = `
+        <line x1="${padL}" y1="${yZero.toFixed(1)}" x2="${W - padR}" y2="${yZero.toFixed(1)}" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3 3" opacity="0.7" />
+        ${lines}
+      `;
+    }
+
+    return `
+      <svg class="geotech-ts-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Time Series Deviasi Base ${escapeHtml(stake.stake_name)}">
+        ${grid.join("")}
+        ${seriesMarkup}
+        ${xLabels.join("")}
+      </svg>
+    `;
+  }
+
+  function renderGeotechTimeSeriesPanel(history) {
+    const panel = $("geotechTsPanel");
+    if (!panel || !history || !history.stake) return;
+    state.activeGeotechHistory = history;
+
+    const st = history.stake;
+    const readings = history.readings || [];
+    const latest = st.latest;
+
+    panel.classList.remove("hidden");
+    $("geotechTsSub").textContent = `${st.stake_name} • ${st.area} • ${readings.length} hari monitoring`;
+
+    const sel = $("geotechTsSelect");
+    if (sel) sel.value = String(st.id);
+
+    const badge = $("geotechTsBadge");
+    if (badge) {
+      const cat = latest ? latest.status_category : "Aman";
+      const key = geotechStatusKey(cat);
+      badge.textContent = cat;
+      badge.className = `geo-status-badge is-${key}`;
+    }
+
+    $("geotechTsChartWrap").innerHTML = buildGeotechTimeSeriesSvg(st, readings, state.geotechTsMode);
+
+    const footer = $("geotechTsFooter");
+    if (footer) {
+      if (state.geotechTsMode === "radius") {
+        const rBase = latest ? `${Number(latest.r_base_cm).toFixed(2)} cm` : "-";
+        const rDaily = latest ? `${Number(latest.r_daily_cm).toFixed(2)} cm` : "-";
+        footer.innerHTML =
+          `<span>Base XY terbaru: <strong>${escapeHtml(rBase)}</strong></span>` +
+          `<span>Harian: <strong>${escapeHtml(rDaily)}</strong></span>`;
+      } else {
+        footer.innerHTML =
+          `<span style="color:#0284c7;font-weight:700;">&#9644; &Delta;X</span>` +
+          `<span style="color:#ef4444;font-weight:700;">&#9644; &Delta;Y</span>` +
+          `<span style="color:#8b5cf6;font-weight:700;">&#9644; &Delta;Z</span>` +
+          `<span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>`;
+      }
+    }
+  }
+
+  async function openGeotechStake(stakeId, coords) {
+    try {
+      const res = await fetch(`/api/geotech/stakes/${stakeId}/history`);
+      if (!res.ok) return;
+      const history = await res.json();
+      const st = history.stake;
+      const readings = history.readings || [];
+      const latest = st.latest;
+
+      renderGeotechTimeSeriesPanel(history);
+
+      const cat = latest ? latest.status_category : "Aman";
+      const key = geotechStatusKey(cat);
+      const radiusStatus = latest
+        ? latest.within_safety_radius
+          ? `<span style="color:#16a34a;font-weight:700;">Dalam Safety Radius</span>`
+          : `<span style="color:#dc2626;font-weight:700;">Melewati Safety Radius!</span>`
+        : "-";
+
+      const html = `
+        <div class="geo-popup-wrap">
+          <div class="popup-head">
+            <span class="popup-id">${escapeHtml(st.stake_name)}</span>
+            <span class="geo-status-badge is-${key}">${escapeHtml(cat)}</span>
+          </div>
+          <div class="geo-popup-meta">
+            <span>Area: <strong>${escapeHtml(st.area)}</strong></span>
+            <span>Update: <strong>${escapeHtml(latest ? latest.date_indo : "-")}</strong></span>
+          </div>
+          <table class="popup-table">
+            <tr><td>Base X (Easting)</td><td>${formatNum(st.base_x, 3)} m</td></tr>
+            <tr><td>Base Y (Northing)</td><td>${formatNum(st.base_y, 3)} m</td></tr>
+            <tr><td>Base Z (Elevasi)</td><td>${st.base_z !== null ? formatNum(st.base_z, 3) + " mdpl" : "-"}</td></tr>
+          </table>
+
+          <div class="geo-dev-grid">
+            <div class="geo-dev-card">
+              <div class="geo-dev-title">Deviasi Harian</div>
+              <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_daily_cm) : "-"}</strong></div>
+              <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_daily_cm) : "-"}</strong></div>
+              <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_daily_cm) : "-"}</strong></div>
+              <div class="geo-dev-row geo-dev-total"><span>Resultan XY</span><strong>${latest ? Number(latest.r_daily_cm).toFixed(2) + " cm" : "-"}</strong></div>
+            </div>
+            <div class="geo-dev-card">
+              <div class="geo-dev-title">Deviasi dari Base</div>
+              <div class="geo-dev-row"><span>&Delta;X</span><strong>${latest ? formatSignedCm(latest.dx_base_cm) : "-"}</strong></div>
+              <div class="geo-dev-row"><span>&Delta;Y</span><strong>${latest ? formatSignedCm(latest.dy_base_cm) : "-"}</strong></div>
+              <div class="geo-dev-row"><span>&Delta;Z</span><strong>${latest ? formatSignedCm(latest.dz_base_cm) : "-"}</strong></div>
+              <div class="geo-dev-row geo-dev-total"><span>Radius XY</span><strong>${latest ? Number(latest.r_base_cm).toFixed(2) + " cm" : "-"}</strong></div>
+            </div>
+          </div>
+
+          <div class="geo-radius-box">
+            <div class="geo-radius-head">
+              <span>Grafik Radius Pergeseran (${escapeHtml(st.stake_name)})</span>
+              <span>${radiusStatus}</span>
+            </div>
+            ${buildGeotechRadiusSvg(st, readings)}
+            <div class="geo-radius-legend">
+              <span class="geo-rl-item"><i class="geo-rl-line-red"></i>${escapeHtml(st.stake_name)}</span>
+              <span class="geo-rl-item"><i class="geo-rl-dot-blue"></i>Center Point</span>
+              <span class="geo-rl-item"><i class="geo-rl-line-green"></i>Safety Radius (${st.safety_radius_cm} cm)</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const targetCoords = coords || [st.lon, st.lat];
+      if (state.popup) state.popup.remove();
+      state.popup = new maplibregl.Popup({ closeButton: true, maxWidth: "375px" })
+        .setLngLat(targetCoords)
+        .setHTML(html)
+        .addTo(state.map);
+    } catch (_) {
+      // Ignore transient network errors
+    }
   }
 
   // ── EVENT WIRING & STARTUP ────────────────────────────────────────────────
@@ -1780,6 +2421,49 @@
       $("pointSizeVal").textContent = `${e.target.value} px`;
       applyPointSize(e.target.value);
     });
+
+    // Geotech Slope Monitoring Controls
+    $("toggleGeotechLayer")?.addEventListener("change", (e) => {
+      state.geotechVisible = e.target.checked;
+      updateGeotechLayerStyle();
+    });
+    $("geotechShapeSelect")?.addEventListener("change", (e) => {
+      state.geotechShape = e.target.value === "square" ? "square" : "triangle";
+      updateGeotechLayerStyle();
+    });
+    $("btnGeotechFocus")?.addEventListener("click", () => {
+      if (!state.geotechStakes.length || !state.map) return;
+      if (state.geotechBbox) {
+        const [minLon, minLat, maxLon, maxLat] = state.geotechBbox;
+        if (minLon === maxLon && minLat === maxLat) {
+          state.map.flyTo({ center: [minLon, minLat], zoom: 17.5, duration: 750 });
+        } else {
+          state.map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 60, maxZoom: 18 });
+        }
+      }
+    });
+    $("btnCloseGeotechTs")?.addEventListener("click", () => {
+      $("geotechTsPanel")?.classList.add("hidden");
+    });
+    $("geotechTsSelect")?.addEventListener("change", (e) => {
+      const sid = Number(e.target.value);
+      const st = state.geotechStakes.find((s) => s.id === sid);
+      if (st) {
+        state.map?.flyTo({ center: [st.lon, st.lat], zoom: Math.max(state.map.getZoom(), 17), duration: 750 });
+        openGeotechStake(sid, [st.lon, st.lat]);
+      }
+    });
+    document.querySelectorAll("[data-ts-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.geotechTsMode = btn.dataset.tsMode === "components" ? "components" : "radius";
+        document.querySelectorAll("[data-ts-mode]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        if (state.activeGeotechHistory) {
+          renderGeotechTimeSeriesPanel(state.activeGeotechHistory);
+        }
+      });
+    });
   }
 
   async function boot() {
@@ -1793,6 +2477,7 @@
       checkAuthSession(),
       fetchFilterMetadata(),
       loadOrthoCatalog(),
+      fetchAndRenderGeotechStakes(),
     ]);
     await fetchAndRenderPoints(true);
   }
